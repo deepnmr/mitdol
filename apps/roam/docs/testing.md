@@ -172,12 +172,9 @@ A test edits a copy, never the checkout.
 | `// roam-test: parts <n>` | the file runs as `n` jobs; it makes its cases of `inThisPart(items)`, or takes `const it = inParts(each)` (`test/test-part.ts`) |
 | `// roam-test: heavy` | it launches copies of Pi Roam or applies with builds: only a few such files run at once |
 
-**On GitHub** the whole suite runs for every push to main, over 32 machines, in 5 to 6 minutes
-(`.github/workflows/pi-roam-tests.yml`, a job of "CI"); not on pull requests. For a branch start it by hand:
-`gh workflow run pi-roam-tests.yml --ref <branch>`. When it is red, `gh run view <id> --log-failed` shows each failed
-job's log, and `gh run download <id> -p 'logs-*'` fetches all of them (kept for 3 days). A case that passes on your
-machine often fails there because the machine is slow: try `--slow-pages 6`. `scripts/github-timings.ts` rewrites
-`test/timings.github.json` when the machines' times drift apart.
+**On GitHub** nothing runs: this repository has no workflows. pi, the original project, runs the whole suite there with
+workflows of its own; `scripts/github-timings.ts` and `test/timings.github.json` belong to those. Here `npm test` runs the
+suite on your machine. A case that passes on a fast machine may fail on a slow one: try `--slow-pages 6`.
 
 **Chord's suite** runs for a change to Chord, a workspace package it depends on, or the lockfile:
 `node scripts/test-changes.ts chord --range <a..b>` says whether and why.

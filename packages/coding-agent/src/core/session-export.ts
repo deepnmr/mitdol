@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { redactValue } from "../layers/secrets.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { CURRENT_SESSION_VERSION, type SessionHeader, type SessionManager } from "./session-manager.ts";
 
@@ -25,7 +26,8 @@ export function serializeSessionBranch(
 		parentId = entry.id;
 	}
 	entries.push(...(createTrailingEntries?.(parentId, timestamp) ?? []));
-	return `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
+	// The export leaves the machine (file, share): known secrets are replaced in every value first.
+	return `${entries.map((entry) => JSON.stringify(redactValue(entry))).join("\n")}\n`;
 }
 
 /** Write the current session branch and optional export-only entries as JSONL. */

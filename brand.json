@@ -1,0 +1,22 @@
+{
+	"name": "mitdol",
+	"command": "mitdol",
+	"displayName": "mitdol",
+	"productName": "mitdol",
+	"configDir": ".mitdol",
+	"envPrefix": "MITDOL",
+	"packageName": "mitdol",
+	"version": "0.1.2",
+	"levels": [
+		"mitdol",
+		"numaru",
+		"rezong"
+	],
+	"services": {
+		"versionCheckUrl": null,
+		"shareViewerUrl": null,
+		"installScriptUrl": null,
+		"installerApiUrl": null,
+		"upstreamGateway": false
+	}
+}

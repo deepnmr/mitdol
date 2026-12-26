@@ -34,6 +34,7 @@ import lockfile from "proper-lockfile";
 import { APP_NAME, getAgentDir } from "../../config.ts";
 import { type AuthStorageBackend, FileAuthStorageBackend } from "../../core/auth-storage.ts";
 import { isClientMetadataDocumentCallback } from "../../core/mcp-servers.ts";
+import { parseCredentialFile } from "../../layers/secrets.ts";
 
 /** A refresh lock that its holder stopped renewing (the process was killed) is taken over after this. */
 const REFRESH_LOCK_STALE_MS = 20_000;
@@ -45,7 +46,7 @@ type StoredStates = Record<string, McpOAuthState>;
 
 function parseStates(content: string | undefined): StoredStates {
 	if (!content?.trim()) return {};
-	const parsed: unknown = JSON.parse(content);
+	const parsed = parseCredentialFile(join(getAgentDir(), "mcp-auth.json"), content);
 	return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as StoredStates) : {};
 }
 

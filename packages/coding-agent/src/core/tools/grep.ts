@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import { spawn } from "child_process";
 import path from "path";
 import { type Static, Type } from "typebox";
+import { searchExclusions } from "../../layers/search-exclusions.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
 import { findExisting, isAbsence, localEntry, lookupFailure, readCandidates } from "./path-utils.ts";
@@ -208,10 +209,20 @@ export function createGrepToolDefinition(
 						// rg roots --glob at its own cwd, so a directory search runs inside searchPath (#11807).
 						// It searches "." because rg canonicalizes its cwd: with an absolute path, a symlinked
 						// searchPath (macOS /tmp) would no longer lie under the glob root.
-						args.push("--", pattern, isDirectory ? "." : searchPath);
-
+						const filter = searchExclusions("grep", searchPath, ctx?.sessionManager);
+						if (isDirectory) filter.restrictGrep(args);
+						else if (filter.excludes(filter.root)) {
+							settle(() =>
+								resolve({
+									content: [{ type: "text", text: filter.empty("No matches found") }],
+									details: undefined,
+								}),
+							);
+							return;
+						}
+						args.push("--", pattern, isDirectory ? "." : filter.root);
 						const child = spawn(rgPath, args, {
-							cwd: isDirectory ? searchPath : undefined,
+							cwd: isDirectory ? filter.root : undefined,
 							stdio: ["ignore", "pipe", "pipe"],
 						});
 						const rl = createInterface({ input: child.stdout });
@@ -286,6 +297,7 @@ export function createGrepToolDefinition(
 							const filePath = decodeRgText(event.data?.path);
 							const lineNumber = event.data?.line_number;
 							if (!filePath || typeof lineNumber !== "number") return;
+							if (filter.excludes(isDirectory ? filePath : searchPath)) return;
 							const lineText = decodeRgText(event.data?.lines);
 							if (!limitHit) {
 								pushLine(filePath, lineNumber, lineText, isMatch);
@@ -321,9 +333,8 @@ export function createGrepToolDefinition(
 								return;
 							}
 							if (matchCount === 0) {
-								settle(() =>
-									resolve({ content: [{ type: "text", text: "No matches found" }], details: undefined }),
-								);
+								const text = filter.empty("No matches found");
+								settle(() => resolve({ content: [{ type: "text", text }], details: undefined }));
 								return;
 							}
 
@@ -335,7 +346,7 @@ export function createGrepToolDefinition(
 							let output = truncation.content;
 							const details: GrepToolDetails = {};
 							// Build actionable notices for truncation and match limits.
-							const notices: string[] = [];
+							const notices = filter.notices;
 							if (matchLimitReached) {
 								notices.push(
 									`${effectiveLimit} matches limit reached. Use limit=${effectiveLimit * 2} for more, or refine pattern`,

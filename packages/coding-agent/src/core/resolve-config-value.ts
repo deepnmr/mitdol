@@ -4,6 +4,7 @@
  */
 
 import { execSync, spawnSync } from "child_process";
+import { registerSecret } from "../layers/secrets.ts";
 import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../utils/shell.ts";
 
 // Cache for shell command results (persists for process lifetime)
@@ -199,12 +200,15 @@ function executeWithDefaultShell(command: string): string | undefined {
 
 function executeCommandUncached(commandConfig: string): string | undefined {
 	const command = commandConfig.slice(1);
-	return process.platform === "win32"
-		? (() => {
-				const configuredResult = executeWithConfiguredShell(command);
-				return configuredResult.executed ? configuredResult.value : executeWithDefaultShell(command);
-			})()
-		: executeWithDefaultShell(command);
+	const output =
+		process.platform === "win32"
+			? (() => {
+					const configuredResult = executeWithConfiguredShell(command);
+					return configuredResult.executed ? configuredResult.value : executeWithDefaultShell(command);
+				})()
+			: executeWithDefaultShell(command);
+	if (output !== undefined) registerSecret(output);
+	return output;
 }
 
 function executeCommand(commandConfig: string): string | undefined {

@@ -1,7 +1,9 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { getAgentDir, VERSION } from "../config.ts";
+import { redactValue } from "../layers/secrets.ts";
 import type { Extension } from "./extensions/types.ts";
+import { writePrivateLog } from "./private-log.ts";
 import { isSyntheticPath } from "./source-info.ts";
 
 export interface CrashRecord {
@@ -41,8 +43,7 @@ export function readCrashLog(path = crashLogPath()): CrashRecord[] {
 }
 
 function writeCrashLog(records: readonly CrashRecord[], path: string): void {
-	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, `${JSON.stringify(records, null, 2)}\n`);
+	writePrivateLog(path, `${JSON.stringify(redactValue(records), null, 2)}\n`);
 }
 
 type ExtensionStackMetadata = Pick<Extension, "path" | "resolvedPath" | "sourceInfo">;

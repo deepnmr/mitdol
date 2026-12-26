@@ -5,7 +5,8 @@
  */
 
 import { resolve } from "node:path";
-import { ENV_AGENT_DIR, expandTildePath } from "../config.ts";
+import { setEngineVariable } from "../brand-vars.ts";
+import { expandTildePath } from "../config.ts";
 
 /** The arguments without `--agent-dir <dir>`, and the directory it named (the last one wins). */
 export type AgentDirArg =
@@ -19,7 +20,8 @@ export type AgentDirArg =
 export function applyAgentDirArg(args: string[]): AgentDirArg {
 	const result = takeAgentDirArg(args);
 	if (result.kind === "ok" && result.agentDir) {
-		process.env[ENV_AGENT_DIR] = resolve(expandTildePath(result.agentDir));
+		// Under both names, so a child engine process keeps the chosen folder.
+		setEngineVariable("CODING_AGENT_DIR", resolve(expandTildePath(result.agentDir)));
 	}
 	return result;
 }

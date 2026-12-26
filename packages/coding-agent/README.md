@@ -1,99 +1,59 @@
-<p align="center">
-  <a href="https://pi.dev">
-    <img alt="Pi logo" src="https://pi.dev/logo-auto.svg" width="128">
-  </a>
-</p>
-<p align="center">
-  <a href="https://discord.com/invite/3cU7Bz4UPx"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
-  <a href="https://www.npmjs.com/package/@earendil-works/pi-coding-agent"><img alt="npm" src="https://img.shields.io/npm/v/@earendil-works/pi-coding-agent?style=flat-square&logo=npm&logoColor=white" /></a>
-</p>
+# mitdol · 밑돌
 
-> New issues and PRs from new contributors are closed automatically. Maintainers review closed submissions daily. See [CONTRIBUTING.md](https://github.com/earendil-works/pi/blob/main/CONTRIBUTING.md).
+mitdol is a terminal coding agent engine. Resume a saved session or add tools and commands through a work layer without changing the engine.
 
-# Pi
+밑돌은 터미널에서 쓰는 코딩 에이전트 엔진입니다. 저장한 세션을 이어 가고 엔진을 고치지 않고도 작업 층으로 도구와 명령을 추가할 수 있습니다.
 
-Pi is a minimal, extensible agent harness that you can make your own.
+## Install with npm · npm으로 설치
 
-Adapt Pi to your workflows, not the other way around. Customize Pi with [extensions](docs/extensions.md), [skills](docs/skills.md), [prompt templates](docs/prompt-templates.md), and [themes](docs/themes.md). Bundle them as [Pi packages](docs/packages.md) and share via npm or git.
+Node.js 22.19+ is required. Once published, install and run without a source checkout:
 
-Pi ships with powerful defaults but skips features like sub-agents and plan mode. Ask Pi to build what you want, or install a package that does it your way.
+Node.js 22.19 이상이 필요합니다. npm에 게시된 뒤에는 소스 없이 설치하고 실행할 수 있습니다.
 
-Use Pi [interactively](docs/usage.md), automate it in [print or JSON mode](docs/cli.md), control it over [RPC](docs/rpc.md), or build apps with the [Pi TypeScript SDK](docs/sdk.md). See [OpenClaw](https://github.com/OpenClaw/OpenClaw) for a real-world integration.
+~~~sh
+npm install -g mitdol
+mitdol --version
+mitdol
+~~~
 
-## Getting started
+To update, run `npm install -g mitdol@latest`. To remove, run `npm uninstall -g mitdol`. In 0.1.2, `mitdol update` cannot find the latest release and `mitdol rollback` has no npm history to restore. Use npm for this installation.
 
-Install the command-line interface:
+갱신은 `npm install -g mitdol@latest`, 삭제는 `npm uninstall -g mitdol`로 합니다. 0.1.2의 `mitdol update`는 최신 판을 조회하지 못하며, `mitdol rollback`은 npm 설치 이력을 복원하지 못합니다.
 
-```bash
-curl -fsSL https://pi.dev/install.sh | sh
-```
+## Alternative: managed local install · 다른 방법: 로컬 꾸러미 설치
 
-On Windows:
+Use Node.js 22.19 or newer. In the matching **source checkout**, save a verified release archive as `mitdol.tgz`. The installer is in the source tree, not in the archive.
 
-```shell
-powershell -c "irm https://pi.dev/install.ps1 | iex"
-```
+Node.js 22.19 이상이 필요합니다. 출처와 체크섬을 확인한 꾸러미를 해당 판 **소스 저장소 루트**에 `mitdol.tgz`로 놓으세요. 설치 도구는 꾸러미가 아니라 소스에 있습니다.
 
-The installer pins all dependencies and updates Pi with `pi update`. Alternatively, install directly with npm, which does not pin transitive dependencies:
+~~~sh
+node scripts/install/install.mjs --tarball ./mitdol.tgz --home "$HOME"
+"$HOME/.mitdol/bin/mitdol" --version
+"$HOME/.mitdol/bin/mitdol" --help
+"$HOME/.mitdol/bin/mitdol"
+~~~
 
-```bash
-npm install -g --ignore-scripts @earendil-works/pi-coding-agent
-```
+Run the last command in your project. Model requests need a configured provider. Use only trusted layers: permission prompts are not an OS sandbox.
 
-Pi requires Node.js 22.19 or newer. The macOS, Linux, and Windows installers can install it if needed. Pi does not require dependency lifecycle scripts for a normal npm installation.
+마지막 명령은 작업할 폴더에서 실행하세요. 모델을 쓰려면 제공자 설정이 필요합니다. 권한 확인만으로는 운영체제 수준의 격리가 되지 않으므로 신뢰하는 층만 사용하세요.
 
-On macOS and Linux, Nix users can install the latest release with `nix profile add github:earendil-works/pi/stable`. See the [quickstart](docs/quickstart.md#1-install-pi) for updating and pinning releases.
+## Managed updates only · 로컬 설치 전용 갱신과 되돌리기
 
-Start Pi in the directory where you want it to work:
+Save a verified newer archive as `mitdol-next.tgz`. The second command is optional: it restores the previous release once.
 
-```bash
-cd /path/to/project
-pi
-```
+확인한 새 꾸러미를 `mitdol-next.tgz`로 놓으세요. 두 번째 명령은 이전 판으로 한 번 되돌릴 때만 실행합니다.
 
-For a built-in AI provider, run `/login` inside Pi to connect a subscription or API key. Then give Pi a task.
+~~~sh
+"$HOME/.mitdol/bin/mitdol" update --from ./mitdol-next.tgz
+"$HOME/.mitdol/bin/mitdol" rollback
+~~~
 
-See the [documentation](docs/index.md) for full setup and usage instructions.
+After a rollback to 0.1.0 or 0.1.1, its updater rejects a previously installed release. See the recovery procedure in the source tree’s `docs/INSTALL.md`.
 
-## Share your OSS coding agent sessions
+0.1.0 또는 0.1.1로 되돌리면 그 판의 갱신 도구는 이미 설치한 판을 거절합니다. 소스의 `docs/INSTALL.md`에 있는 복구 절차를 사용하세요.
 
-If you use Pi for open source work, please share your coding agent sessions.
+## Origin and license · 출처와 라이선스
 
-Public OSS session data helps improve models, prompts, tools, and evaluations using real development workflows.
+Forked from [pi](https://github.com/earendil-works/pi) under MIT. Retained pi guides are upstream references, not mitdol installation instructions. Bundled components keep their own licenses. See LICENSE and NOTICE.
 
-For the full explanation, see [this post on X](https://x.com/badlogicgames/status/2037811643774652911).
-
-To publish sessions, use [`badlogic/pi-share-hf`](https://github.com/badlogic/pi-share-hf) using a Hugging Face account and the Hugging Face CLI.
-
-- [Demo video](https://x.com/badlogicgames/status/2041151967695634619) on how to publish Pi sessions
-- Published Pi development sessions: [`badlogicgames/pi-mono` on Hugging Face](https://huggingface.co/datasets/badlogicgames/pi-mono).
-
-## Development
-
-Clone the repository, install its dependencies, and run Pi from source:
-
-```bash
-git clone https://github.com/earendil-works/pi
-cd pi
-npm install --ignore-scripts
-./pi-test.sh
-```
-
-`pi-test.sh` can be called from any directory and preserves the caller's working directory.
-
-Before submitting changes, run:
-
-```bash
-npm run check
-./test.sh
-```
-
-Read [CONTRIBUTING.md](https://github.com/earendil-works/pi/blob/main/CONTRIBUTING.md) before opening an issue or pull request. It defines the contribution gate, issue quality bar, and required checks. Read [AGENTS.md](https://github.com/earendil-works/pi/blob/main/AGENTS.md) for repository-specific implementation, testing, dependency, and release rules.
-
-## License
-
-MIT
-
-### Forks and the Google AI Ultra plan sign-in
-
-pi's Google AI Ultra plan sign-in uses a Google OAuth client that Google approved for pi only (`PI_GOOGLE_AI_ULTRA_CLIENT` in [`packages/coding-agent/src/core/client-identity.ts`](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/client-identity.ts)). Forks and other apps built on pi's packages must register their own Google OAuth client and replace pi's. `@earendil-works/pi-ai` ships no client; see [OAuth Providers](https://github.com/earendil-works/pi/blob/main/packages/ai/README.md#oauth-providers) in its README.
+밑돌은 MIT 라이선스의 pi에서 갈라져 나왔습니다. 남겨 둔 pi 문서는 상류 참고 자료이며 밑돌 설치 안내가 아닙니다. 포함된 외부 코드는 원래 라이선스를 따릅니다. LICENSE와 NOTICE를 확인하세요.

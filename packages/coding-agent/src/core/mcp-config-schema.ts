@@ -44,7 +44,22 @@ import {
 	unsafe,
 } from "@earendil-works/pi-schema";
 import { Type } from "typebox";
+import { APP_NAME, APP_PRODUCT_NAME } from "../config.ts";
+import { productFace } from "../layers/product.ts";
 import { MCP_EXPOSURE_ALIASES, MCP_EXPOSURES, type McpExposure } from "./mcp-servers.ts";
+
+/** The name inside a sentence: a layer's display name, else the engine's name, which upstream writes in lowercase. */
+const nameInSentence = productFace()?.displayName ?? APP_NAME;
+
+// As in the MCP extension's oauth.ts: only upstream's own build uses its documents by default, others register.
+const registrationModes =
+	APP_NAME === "pi"
+		? "auto (default): pi's Client ID Metadata Document on " +
+			"pi.dev when the authorization server supports it, otherwise dynamic client registration; with " +
+			"clientName or a callbackUrl other than /callback on localhost or 127.0.0.1, always dynamic " +
+			"client registration. dcr: always dynamic client registration. cimd: always the document; "
+		: "auto (default) and dcr: always dynamic client registration. cimd: always the upstream Client ID " +
+			"Metadata Document on pi.dev; ";
 
 // A record over McpExposure, so a new exposure does not compile without its description.
 const EXPOSURE_DESCRIPTIONS: Readonly<Record<McpExposure, string>> = {
@@ -118,16 +133,13 @@ const mcpOAuthJson = obj(
 			annotated(mcpOAuthProperties.clientName.schema, {
 				description:
 					"client_name sent with dynamic client registration, for servers that only accept known clients. " +
-					"Default: pi.",
+					`Default: ${APP_NAME}.`,
 			}),
 		),
 		clientRegistration: opt(
 			annotated(mcpOAuthProperties.clientRegistration.schema, {
 				description:
-					"How pi identifies itself without clientId. auto (default): pi's Client ID Metadata Document on " +
-					"pi.dev when the authorization server supports it, otherwise dynamic client registration; with " +
-					"clientName or a callbackUrl other than /callback on localhost or 127.0.0.1, always dynamic " +
-					"client registration. dcr: always dynamic client registration. cimd: always the document; " +
+					`How ${nameInSentence} identifies itself without clientId. ${registrationModes}` +
 					"cannot be combined with clientId or clientName, and callbackUrl must be /callback on " +
 					"localhost or 127.0.0.1.",
 			}),
@@ -177,7 +189,7 @@ const mcpHttpServerJson = obj(
 				{ provider: str({ minLength: 1, description: "A provider name, as used with /login." }) },
 				{
 					description:
-						"Send the credential of a pi provider instead of using OAuth. Allowed only in the user-level " +
+						`Send the credential of a ${nameInSentence} provider instead of using OAuth. Allowed only in the user-level ` +
 						"mcp.json, and requires an https url except on loopback hosts, since the credential is sent " +
 						"to url.",
 				},
@@ -227,8 +239,8 @@ const mcpConfigJson = obj(
 		),
 	},
 	{
-		title: "Pi MCP Servers",
-		description: "MCP server configuration for the pi coding agent (mcp.json).",
+		title: `${APP_PRODUCT_NAME} MCP Servers`,
+		description: `MCP server configuration for the ${nameInSentence} coding agent (mcp.json).`,
 	},
 );
 

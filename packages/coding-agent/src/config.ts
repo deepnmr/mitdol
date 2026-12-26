@@ -3,6 +3,8 @@ import { createRequire } from "module";
 import { homedir } from "os";
 import { basename, dirname, join, resolve, sep, win32 } from "path";
 import { fileURLToPath } from "url";
+import { BRAND } from "./brand.generated.ts";
+import { productFace } from "./layers/product.ts";
 import { spawnProcessSync } from "./utils/child-process.ts";
 import { normalizePath, pathsEqual } from "./utils/paths.ts";
 import { stripBom } from "./utils/text.ts";
@@ -480,9 +482,9 @@ export function getExamplesPath(): string {
 	return resolve(join(getPackageDir(), "examples"));
 }
 
-/** Get path to CHANGELOG.md */
+/** Product notes are optional. The package-root CHANGELOG.md tracks upstream pi versions. */
 export function getChangelogPath(): string {
-	return resolve(join(getPackageDir(), "CHANGELOG.md"));
+	return join(getDocsPath(), `${BRAND.name}-changelog.md`);
 }
 
 /**
@@ -601,25 +603,32 @@ try {
 
 const piConfigName: string | undefined = pkg.piConfig?.name;
 export const PACKAGE_NAME: string = pkg.name || "@earendil-works/pi-coding-agent";
-export const APP_NAME: string = piConfigName || "pi";
-export const APP_TITLE: string = piConfigName ? APP_NAME : "π";
-export const CONFIG_DIR_NAME: string = pkg.piConfig?.configDir || ".pi";
-export const VERSION: string = pkg.version || "0.0.0";
+/** The engine's own name: file names and the installed command of the engine itself. */
+export const ENGINE_NAME: string = piConfigName || BRAND.name;
+/**
+ * The command the user runs, as shown in help, hints and messages: the launching layer's command when the engine
+ * was started through a layer's launcher (its sessions and settings live in that layer's folder, so the engine's
+ * own command would not find them), else the engine's.
+ */
+export const APP_NAME: string = productFace()?.command ?? ENGINE_NAME;
+export const APP_TITLE: string = productFace()?.displayName ?? BRAND.displayName;
+/** The product's name as written in sentences: the launching layer's display name when there is one. */
+export const APP_PRODUCT_NAME: string = productFace()?.displayName ?? BRAND.productName;
+export const CONFIG_DIR_NAME: string = productFace()?.configDir ?? (pkg.piConfig?.configDir || BRAND.configDir);
+export const VERSION: string = BRAND.version;
 
 // e.g., PI_CODING_AGENT_DIR or TAU_CODING_AGENT_DIR
-export const ENV_AGENT_DIR = `${APP_NAME.toUpperCase()}_CODING_AGENT_DIR`;
-export const ENV_SESSION_DIR = `${APP_NAME.toUpperCase()}_CODING_AGENT_SESSION_DIR`;
+export const ENV_AGENT_DIR = "PI_CODING_AGENT_DIR";
+export const ENV_SESSION_DIR = "PI_CODING_AGENT_SESSION_DIR";
 
 export function expandTildePath(path: string): string {
 	return normalizePath(path);
 }
 
-const DEFAULT_SHARE_VIEWER_URL = "https://pi.dev/session/";
-
-/** Get the share viewer URL for a gist ID. */
-export function getShareViewerUrl(gistId: string): string {
-	const baseUrl = process.env.PI_SHARE_VIEWER_URL || DEFAULT_SHARE_VIEWER_URL;
-	return `${baseUrl}#${gistId}`;
+/** Get the share viewer URL for a gist ID, or undefined when this build names no viewer and none is configured. */
+export function getShareViewerUrl(gistId: string): string | undefined {
+	const baseUrl = process.env.PI_SHARE_VIEWER_URL || BRAND.services.shareViewerUrl;
+	return baseUrl ? `${baseUrl}#${gistId}` : undefined;
 }
 
 // =============================================================================
@@ -693,5 +702,5 @@ export function getSessionsDir(): string {
 
 /** Get path to debug log file */
 export function getDebugLogPath(): string {
-	return join(getAgentDir(), `${APP_NAME}-debug.log`);
+	return join(getAgentDir(), `${ENGINE_NAME}-debug.log`);
 }

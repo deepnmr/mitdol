@@ -12,6 +12,7 @@ import { APP_NAME, CONFIG_DIR_NAME } from "../../config.ts";
 import { validateMcpServerConfig } from "../../core/mcp-servers.ts";
 import { ModelRuntime } from "../../core/model-runtime.ts";
 import { ProjectTrustStore } from "../../core/trust-manager.ts";
+import { collectCredentialText, redactSecrets, registerSecret } from "../../layers/secrets.ts";
 import { openBrowser } from "../../utils/open-browser.ts";
 import { questionTerminal } from "../../utils/terminal-question.ts";
 import {
@@ -223,8 +224,9 @@ function parseOptions(
 
 /** Run `pi mcp <args>` and return the exit code. */
 export async function runMcpCommand(args: string[], options: McpCommandOptions): Promise<number> {
-	const log = options.log ?? ((line: string) => console.log(line));
-	const error = options.error ?? ((line: string) => console.error(line));
+	collectCredentialText(JSON.stringify({ args }));
+	const log = (line: string) => (options.log ?? console.log)(redactSecrets(line));
+	const error = (line: string) => (options.error ?? console.error)(redactSecrets(line));
 	const [command, ...rest] = args;
 	if (command === undefined || command === "help" || args.includes("--help") || args.includes("-h")) {
 		log(HELP);
@@ -239,6 +241,11 @@ export async function runMcpCommand(args: string[], options: McpCommandOptions):
 	}
 	const projectTrusted = new ProjectTrustStore(options.agentDir).get(options.cwd) === true;
 	const loaded = loadMcpConfig({ agentDir: options.agentDir, cwd: options.cwd, projectTrusted });
+	for (const { config } of loaded.servers) {
+		// Judged by their names here: an ordinary setting must stay readable in the output.
+		const named = "url" in config ? config.headers : config.env;
+		collectCredentialText(JSON.stringify({ ...config, auth: undefined, headers: undefined, env: undefined, named }));
+	}
 	const untrustedNote =
 		!projectTrusted && existsSync(projectConfig)
 			? `${projectConfig} is ignored because the project is not trusted. Start ${APP_NAME} in the project to trust it.`
@@ -337,6 +344,7 @@ function parsePairs(option: string, pairs: string[] | undefined, error: (line: s
 	for (const pair of pairs) {
 		const separator = pair.indexOf("=");
 		if (separator <= 0) {
+			registerSecret(pair); // Without a name nothing tells whether it is a credential.
 			error(`--${option} expects KEY=VALUE, got "${pair}".`);
 			return undefined;
 		}

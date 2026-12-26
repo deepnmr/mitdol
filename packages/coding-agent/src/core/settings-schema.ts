@@ -1,4 +1,6 @@
 import { type Static, type TSchemaOptions, Type } from "typebox";
+import { engineVariableName } from "../brand-vars.ts";
+import { APP_NAME, APP_PRODUCT_NAME } from "../config.ts";
 import { ModelThinkingLevelSchema } from "./pi-ai-schemas.ts";
 import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
 
@@ -236,7 +238,9 @@ export const SettingsSchema = Type.Object(
 		$schema: Type.Optional(Type.String({ description: "JSON Schema reference." })),
 		lastChangelogVersion: Type.Optional(Type.String()),
 		radiusIntroShown: Type.Optional(
-			Type.Boolean({ description: "The Pi to Radius startup animation has played; remove to play it again." }),
+			Type.Boolean({
+				description: `The ${APP_PRODUCT_NAME} to Radius startup animation has played; remove to play it again.`,
+			}),
 		),
 		extensionChangelogVersions: Type.Optional(
 			Type.Record(Type.String(), Type.String(), {
@@ -311,8 +315,7 @@ export const SettingsSchema = Type.Object(
 		selfUpdateCommand: Type.Optional(
 			Type.Array(Type.String(), {
 				minItems: 1,
-				description:
-					'Command `pi update` runs to update Pi itself, in argv form such as ["mise", "use", "-g", "npm:{packageName}@{version}"]. Placeholders: {packageName}, {version}, {installSpec}. PI_SELF_UPDATE_COMMAND takes precedence. Global setting only.',
+				description: `Command \`${APP_NAME} update\` runs to update ${APP_PRODUCT_NAME} itself, in argv form such as ["mise", "use", "-g", "npm:{packageName}@{version}"]. Placeholders: {packageName}, {version}, {installSpec}. ${engineVariableName("SELF_UPDATE_COMMAND")} takes precedence. Global setting only.`,
 			}),
 		),
 		collapseChangelog: Type.Optional(
@@ -424,7 +427,9 @@ export const SettingsSchema = Type.Object(
 			}),
 		),
 		httpProxy: Type.Optional(
-			Type.String({ description: "Proxy URL applied as HTTP_PROXY and HTTPS_PROXY for Pi-managed HTTP clients." }),
+			Type.String({
+				description: `Proxy URL applied as HTTP_PROXY and HTTPS_PROXY for ${APP_PRODUCT_NAME}-managed HTTP clients.`,
+			}),
 		),
 		httpIdleTimeoutMs: Type.Optional(
 			timeoutSetting({

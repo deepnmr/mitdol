@@ -1,5 +1,6 @@
 import type { Terminal, WheelScrollLines } from "@earendil-works/pi-tui";
 import { ProcessTerminal, type TUI, TuiAltScreen, TuiMainScreen } from "@earendil-works/pi-tui";
+import { redactSecrets } from "../../layers/secrets.ts";
 import { copyToClipboard } from "../../utils/clipboard.ts";
 import { openBrowser } from "../../utils/open-browser.ts";
 import { keyDisplayText } from "./components/keybinding-hints.ts";
@@ -38,7 +39,7 @@ export function createInteractiveTui(options: InteractiveTuiOptions): TuiMainScr
 			wheelScrollLines: options.fullscreenWheelScrollLines ?? "auto",
 			copySelection: async (text) => {
 				try {
-					await copyToClipboard(text);
+					await copyToClipboard(redactSecrets(text));
 					return true;
 				} catch (error) {
 					return error instanceof Error ? error.message : String(error);

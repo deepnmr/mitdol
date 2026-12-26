@@ -9,9 +9,11 @@
 import type { AssistantMessage, ImageContent } from "@earendil-works/pi-ai";
 import type { AgentSessionRuntime } from "../core/agent-session-runtime.ts";
 import { flushRawStdout, waitForRawStdoutBackpressure, writeRawStdout } from "../core/output-guard.ts";
+import { subscribeLayerOutput } from "../layers/output.ts";
+import { redactSecrets, redactValue } from "../layers/secrets.ts";
 import { killTrackedDetachedChildren } from "../utils/shell.ts";
 import { writeDiagnosticsToStderr } from "./diagnostics-stderr.ts";
-import { toJsonEvent } from "./json-event.ts";
+import { createJsonEventSerializer } from "./json-event.ts";
 
 /**
  * Options for print mode.
@@ -48,6 +50,7 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 			unsubscribe?.();
 			unsubscribeBackpressure?.();
 			await runtimeHost.dispose();
+			unsubscribeLayerOutput?.();
 		})();
 		return disposing;
 	};
@@ -77,14 +80,21 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 		writeDiagnosticsToStderr(runtimeHost.takeUnreportedDiagnostics());
 	});
 
+	// Layer records (events a layer emits, layer diagnostics, model fallbacks) share the JSON event stream.
+	const unsubscribeLayerOutput =
+		mode === "json"
+			? subscribeLayerOutput((record) => writeRawStdout(`${JSON.stringify(redactValue(record))}\n`))
+			: undefined;
+
 	const rebindSession = async (): Promise<void> => {
 		session = runtimeHost.session;
 		// Subscribe before binding so events emitted by session_start handlers (e.g. appended entries) reach the JSON output.
 		unsubscribe?.();
 		unsubscribeBackpressure?.();
+		const serializeJsonEvent = createJsonEventSerializer();
 		unsubscribe = session.subscribe((event) => {
 			if (mode === "json") {
-				writeRawStdout(`${JSON.stringify(toJsonEvent(event))}\n`);
+				writeRawStdout(serializeJsonEvent(event));
 			}
 		});
 		unsubscribeBackpressure =
@@ -119,7 +129,7 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 				},
 			},
 			onError: (err) => {
-				console.error(`Extension error (${err.extensionPath}): ${err.error}`);
+				console.error(redactSecrets(`Extension error (${err.extensionPath}): ${err.error}`));
 			},
 		});
 	};
@@ -128,7 +138,7 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 		if (mode === "json") {
 			const header = session.sessionManager.getHeader();
 			if (header) {
-				writeRawStdout(`${JSON.stringify(header)}\n`);
+				writeRawStdout(`${JSON.stringify(redactValue(header))}\n`);
 			}
 		}
 
@@ -149,12 +159,12 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 			if (lastMessage?.role === "assistant") {
 				const assistantMsg = lastMessage as AssistantMessage;
 				if (assistantMsg.stopReason === "error" || assistantMsg.stopReason === "aborted") {
-					console.error(assistantMsg.errorMessage || `Request ${assistantMsg.stopReason}`);
+					console.error(redactSecrets(assistantMsg.errorMessage || `Request ${assistantMsg.stopReason}`));
 					exitCode = 1;
 				} else {
 					for (const content of assistantMsg.content) {
 						if (content.type === "text") {
-							writeRawStdout(`${content.text}\n`);
+							writeRawStdout(`${redactSecrets(content.text)}\n`);
 						}
 					}
 					if (assistantMsg.stopReason === "length") {
@@ -167,7 +177,7 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 
 		return exitCode;
 	} catch (error: unknown) {
-		console.error(error instanceof Error ? error.message : String(error));
+		console.error(redactSecrets(error instanceof Error ? error.message : String(error)));
 		return 1;
 	} finally {
 		// Keep the signal handlers until disposal is done: without one, a signal would kill the

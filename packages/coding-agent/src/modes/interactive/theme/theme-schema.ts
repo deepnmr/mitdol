@@ -1,3 +1,4 @@
+import { APP_PRODUCT_NAME } from "../../../config.ts";
 /**
  * Theme JSON validation, kept out of `theme.ts` on purpose.
  *
@@ -83,8 +84,8 @@ export const ThemeJsonSchema = Type.Object(
 		),
 	},
 	{
-		title: "Pi Coding Agent Theme",
-		description: "Theme schema for Pi coding agent",
+		title: `${APP_PRODUCT_NAME} Coding Agent Theme`,
+		description: `Theme schema for ${APP_PRODUCT_NAME} coding agent`,
 		additionalProperties: false,
 	},
 );

@@ -5,8 +5,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { DEFAULT_RADIUS_GATEWAY } from "@earendil-works/pi-ai/providers/radius-config";
 import { type Container, type EditorComponent, hyperlink, type TUI } from "@earendil-works/pi-tui";
+import { BRAND } from "../../brand.generated.ts";
 import { getAuthCredential } from "../../cli/auth-command.ts";
-import { getShareViewerUrl } from "../../config.ts";
+import { APP_PRODUCT_NAME, getShareViewerUrl } from "../../config.ts";
 import type { AgentSession } from "../../core/agent-session.ts";
 import { exportSessionToJsonl } from "../../core/session-export.ts";
 import { BorderedLoader } from "./components/bordered-loader.ts";
@@ -74,7 +75,11 @@ export async function shareSession(context: SessionShareContext): Promise<void> 
 			return;
 		}
 		const destination = context.session.settingsManager.getSessionShareDestination();
-		if (destination !== "gist") {
+		if (destination === "radius" && !BRAND.services.upstreamGateway) {
+			context.showError("Radius sharing is disabled in this build.");
+			return;
+		}
+		if (destination !== "gist" && BRAND.services.upstreamGateway) {
 			if (await tryShareViaRadius(jsonlFile, context)) return;
 			if (destination === "radius") {
 				context.showError("Radius authentication is not configured. Run '/login radius' first.");
@@ -132,7 +137,7 @@ async function tryShareViaRadius(tmpFile: string, context: SessionShareContext):
 		const body = fs.readFileSync(tmpFile);
 		const url = new URL("/v1/artifacts", DEFAULT_RADIUS_GATEWAY);
 		url.searchParams.set("visibility", "organization");
-		url.searchParams.set("title", "Pi session");
+		url.searchParams.set("title", `${APP_PRODUCT_NAME} session`);
 		const response = await fetch(url, {
 			method: "POST",
 			headers: {
@@ -216,7 +221,10 @@ async function shareViaGist(tmpFile: string, context: SessionShareContext): Prom
 		}
 
 		const previewUrl = getShareViewerUrl(gistId);
-		context.showStatus(`Share URL: ${hyperlink(previewUrl, previewUrl)}\nGist: ${hyperlink(gistUrl, gistUrl)}`);
+		const gistLine = `Gist: ${hyperlink(gistUrl, gistUrl)}`;
+		context.showStatus(
+			previewUrl === undefined ? gistLine : `Share URL: ${hyperlink(previewUrl, previewUrl)}\n${gistLine}`,
+		);
 	} catch (error: unknown) {
 		if (!loader.signal.aborted) {
 			restoreEditor(loader, context);

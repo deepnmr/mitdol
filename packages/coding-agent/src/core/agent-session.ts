@@ -57,6 +57,9 @@ import {
 	resetApiProviders,
 	streamSimple,
 } from "@earendil-works/pi-ai/compat";
+import { classifyProviderFailure, getModelFallback } from "../layers/fallback.ts";
+import { setParentTools } from "../layers/parent-tool-check.ts";
+import { getFinalToolCheck } from "../layers/permissions.ts";
 import { getThemeByName, theme } from "../modes/interactive/theme/theme.ts";
 import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { processImage } from "../utils/image-process.ts";
@@ -103,6 +106,7 @@ import {
 	type SessionCompactFailedEvent,
 	type SessionStartEvent,
 	type ShutdownHandler,
+	type ToolCallEvent,
 	type ToolDefinition,
 	type ToolExecutionEndEvent,
 	type ToolExecutionStartEvent,
@@ -772,22 +776,35 @@ export class AgentSession {
 
 	/** `tool_call` handlers. `parentToolCallId` is set for calls another tool made. */
 	private async _beforeToolCall(
-		{ toolCall, args }: BeforeToolCallContext,
+		{ toolCall, args }: Pick<BeforeToolCallContext, "toolCall" | "args">,
 		parentToolCallId?: string,
 	): Promise<BeforeToolCallResult | undefined> {
 		const runner = this._extensionRunner;
-		if (!runner.hasHandlers("tool_call")) {
+		// The permission rules look at what will really run: after every handler (one may have changed the
+		// arguments), and also when no handler is registered at all.
+		const finalCheck = getFinalToolCheck(this.sessionManager);
+		if (!runner.hasHandlers("tool_call") && finalCheck === undefined) {
 			return undefined;
 		}
 
 		try {
-			return await runner.emitToolCall({
+			const event: ToolCallEvent = {
 				type: "tool_call",
 				toolName: toolCall.name,
 				toolCallId: toolCall.id,
 				...(parentToolCallId ? { parentToolCallId } : {}),
 				input: args as Record<string, unknown>,
-			});
+			};
+			const result = runner.hasHandlers("tool_call") ? await runner.emitToolCall(event) : undefined;
+			if (result?.block) return result;
+			// Handlers may replace event fields; execution still uses the validated args and original tool.
+			event.input = args as Record<string, unknown>;
+			event.toolName = toolCall.name;
+			event.toolCallId = toolCall.id;
+			if (parentToolCallId === undefined) delete event.parentToolCallId;
+			else event.parentToolCallId = parentToolCallId;
+			// Looked up again: the first handler of a session may be the one that installs the check.
+			return (await getFinalToolCheck(this.sessionManager)?.(event)) ?? result;
 		} catch (err) {
 			if (err instanceof Error) {
 				throw err;
@@ -925,7 +942,8 @@ export class AgentSession {
 				return { previous, context: previous?.context ?? canonicalContext, projection };
 			};
 			let { previous, context, projection } = await prepare();
-			const model = previous?.model ?? this.agent.state.model;
+			const selected = previous?.model ?? this.agent.state.model;
+			const model = getModelFallback(this.sessionManager)?.model(selected) ?? selected;
 			const thinkingLevel = previous?.thinkingLevel ?? this.agent.state.thinkingLevel;
 			if (!isVirtualModel(model)) return { ...previous, context, model, thinkingLevel };
 
@@ -1236,6 +1254,7 @@ export class AgentSession {
 		// When a user message starts, check if it's from either queue and remove it BEFORE emitting
 		// This ensures the UI sees the updated queue state
 		if (event.type === "message_start" && event.message.role === "user") {
+			getModelFallback(this.sessionManager)?.reset();
 			this._overflowRecoveryAttempted = false;
 			const messageText = contentText(event.message.content, "");
 			// Check steering queue first
@@ -1259,6 +1278,9 @@ export class AgentSession {
 			}
 		}
 
+		if (event.type === "message_end" && event.message.role === "assistant") {
+			getModelFallback(this.sessionManager)?.observe(event.message);
+		}
 		// Emit to extensions first, then notify public listeners.
 		await this._emitExtensionEvent(event);
 		this._emit(event.type === "agent_end" ? { ...event, willRetry: this._willRetryAfterAgentEnd(event) } : event);
@@ -2172,6 +2194,12 @@ export class AgentSession {
 		if (await this._checkCompaction(message)) {
 			return !this._agentRunAbortRequested;
 		}
+		// A stop the user asked for wins: the run does not start again on another model.
+		if (!this._agentRunAbortRequested && getModelFallback(this.sessionManager)?.recover(message)) {
+			this._omitRecoveryAttempt(message);
+			this._failedResponse = message;
+			return true;
+		}
 
 		// The low-level loop drains both queues before agent_end. Messages queued by
 		// agent_end handlers require a fresh run before pre-settlement handlers fire.
@@ -2346,6 +2374,7 @@ export class AgentSession {
 		if (!this.model) {
 			throw new Error(formatNoModelSelectedMessage());
 		}
+		if (getModelFallback(this.sessionManager)) return;
 
 		const hasConfiguredAuth =
 			this._modelRuntime.hasConfiguredAuth(this.model.provider) ||
@@ -3552,6 +3581,27 @@ export class AgentSession {
 
 		this._extensionsBound = true;
 		this._applyExtensionBindings(this._extensionRunner);
+		setParentTools(this.sessionManager, {
+			check: (event) =>
+				this._beforeToolCall(
+					{
+						toolCall: {
+							type: "toolCall",
+							id: event.toolCallId,
+							name: event.toolName,
+							// Tool event inputs have already passed the tool's JSON argument boundary.
+							arguments: event.input as BeforeToolCallContext["toolCall"]["arguments"],
+						},
+						args: event.input,
+					},
+					event.parentToolCallId,
+				),
+			overrides: () =>
+				this._extensionRunner
+					.getAllRegisteredTools()
+					.map((tool) => tool.definition.name)
+					.filter((name) => this._baseToolDefinitions.has(name)),
+		});
 		await this._extensionRunner.emit(this._sessionStartEvent);
 		this._extensionRunner.reportUnhandledMcpServers();
 		await this.extendResourcesFromExtensions(this._sessionStartEvent.reason === "reload" ? "reload" : "startup");
@@ -3990,6 +4040,7 @@ export class AgentSession {
 	 * Context overflow errors are NOT retryable (handled by compaction instead).
 	 */
 	private _isRetryableError(message: AssistantMessage): boolean {
+		if (getModelFallback(this.sessionManager) && classifyProviderFailure(message) === "auth") return false;
 		// Context overflow is handled by compaction, not retry.
 		if (isContextOverflow(message, (this._modelForMessage(message) ?? this.model)?.contextWindow ?? 0)) return false;
 		return isRetryableAssistantError(message);

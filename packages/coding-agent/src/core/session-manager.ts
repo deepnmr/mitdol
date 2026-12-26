@@ -15,12 +15,15 @@ import { randomUUID } from "crypto";
 import {
 	appendFileSync,
 	closeSync,
+	constants,
 	createReadStream,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	openSync,
 	readdirSync,
 	readSync,
+	realpathSync,
 	type Stats,
 	statSync,
 	writeFileSync,
@@ -30,6 +33,8 @@ import { basename, dirname, join } from "path";
 import { createInterface } from "readline";
 import { StringDecoder } from "string_decoder";
 import { APP_NAME, getAgentDir as getDefaultAgentDir, getSessionsDir } from "../config.ts";
+import { narrowSessionFile, narrowSessionFolder, sessionFileRefusal } from "../layers/auth-permissions.ts";
+import { redactValue } from "../layers/secrets.ts";
 import { normalizePath, pathsEqual, resolvePath } from "../utils/paths.ts";
 import {
 	type BashExecutionMessage,
@@ -39,6 +44,13 @@ import {
 	createCustomMessage,
 } from "./messages.ts";
 export const CURRENT_SESSION_VERSION = 3;
+
+let unsavedListener: ((error: unknown) => void) | undefined;
+
+/** Called whenever an entry could not be saved, for a mode in which nobody sees the error the writer throws. */
+export function onUnsavedEntry(listener: ((error: unknown) => void) | undefined): void {
+	unsavedListener = listener;
+}
 
 export interface SessionHeader {
 	type: "session";
@@ -295,6 +307,7 @@ function migrateV1ToV2(entries: FileEntry[]): void {
 		}
 
 		entry.id = generateId(ids);
+		ids.add(entry.id);
 		entry.parentId = prevId;
 		prevId = entry.id;
 
@@ -598,10 +611,14 @@ function getDefaultSessionDirPath(cwd: string, agentDir: string = getDefaultAgen
 
 export function getDefaultSessionDir(cwd: string, agentDir: string = getDefaultAgentDir()): string {
 	const sessionDir = getDefaultSessionDirPath(cwd, agentDir);
-	if (!existsSync(sessionDir)) {
-		mkdirSync(sessionDir, { recursive: true });
-	}
+	ensureSessionDir(sessionDir, dirname(sessionDir));
 	return sessionDir;
+}
+
+/** Creates a session folder as private. An existing one is narrowed only when it is one of the engine's own. */
+function ensureSessionDir(dir: string, ownRoot: string = getSessionsDir()): void {
+	if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
+	if (pathsEqual(dirname(dir), ownRoot)) for (const own of [ownRoot, dir]) narrowSessionFolder(own);
 }
 
 const SESSION_READ_BUFFER_SIZE = 1024 * 1024;
@@ -1004,6 +1021,8 @@ export class SessionManager {
 	private cwd: string;
 	private persist: boolean;
 	private flushed: boolean = false;
+	/** Set when the session was opened through the user's own link; a link that appears later is not followed. */
+	private linkedSession?: { file: string; target: string };
 	private fileEntries: FileEntry[] = [];
 	/** The last getSessionName() answer and the entries it covers, see getSessionName(). */
 	private sessionNameCache?: { entries: FileEntry[]; length: number; name: string | undefined };
@@ -1050,7 +1069,16 @@ export class SessionManager {
 
 	private _setSessionFile(sessionFile: string, preloadedFileEntries?: FileEntry[]): void {
 		this.sessionFile = resolvePath(sessionFile);
-		if (existsSync(this.sessionFile)) {
+		const entry = lstatSync(this.sessionFile, { throwIfNoEntry: false });
+		if (entry) {
+			if (entry.isSymbolicLink() && !existsSync(this.sessionFile)) {
+				throw new Error(`Session file is a link to a file that does not exist: ${this.sessionFile}`);
+			}
+			const refusal = sessionFileRefusal(this.sessionFile);
+			if (refusal) throw new Error(refusal);
+			if (entry.isSymbolicLink()) {
+				this.linkedSession = { file: this.sessionFile, target: realpathSync(this.sessionFile) };
+			}
 			const entries = preloadedFileEntries ?? loadEntriesFromFile(this.sessionFile);
 
 			// If file was empty, initialize it with a valid session header. If it was
@@ -1060,6 +1088,7 @@ export class SessionManager {
 				if (statSync(explicitPath).size > 0) {
 					throw new Error(`Session file is not a valid ${APP_NAME} session: ${explicitPath}`);
 				}
+				narrowSessionFile(explicitPath);
 				this.newSession();
 				this.sessionFile = explicitPath;
 				this._rewriteFile();
@@ -1067,6 +1096,8 @@ export class SessionManager {
 				return;
 			}
 
+			narrowSessionFile(this.sessionFile);
+			ensureSessionDir(dirname(this.sessionFile));
 			this._loadEntries(entries);
 			this.flushed = true;
 		} else {
@@ -1145,11 +1176,12 @@ export class SessionManager {
 
 	private _rewriteFile(): void {
 		if (!this.persist || !this.sessionFile) return;
-		mkdirSync(dirname(this.sessionFile), { recursive: true });
-		const fd = openSync(this.sessionFile, "w");
+		ensureSessionDir(dirname(this.sessionFile));
+		const flag = constants.O_TRUNC | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW;
+		const fd = openSync(this._writePath(this.sessionFile), flag, 0o600);
 		try {
 			for (const entry of this.fileEntries) {
-				writeFileSync(fd, `${JSON.stringify(entry)}\n`);
+				writeFileSync(fd, `${JSON.stringify(redactValue(entry))}\n`);
 			}
 		} finally {
 			closeSync(fd);
@@ -1199,23 +1231,34 @@ export class SessionManager {
 		);
 	}
 
+	/** The target recorded when the session was opened through the user's own link; a link put there later is not followed. */
+	private _writePath(sessionFile: string): string {
+		return this.linkedSession?.file === sessionFile ? this.linkedSession.target : sessionFile;
+	}
+
 	_persist(entry: SessionEntry): void {
 		if (!this.persist || !this.sessionFile) return;
 
 		if (!this.flushed) {
 			if (!this._hasConversation()) return;
-			mkdirSync(dirname(this.sessionFile), { recursive: true });
-			const fd = openSync(this.sessionFile, "wx");
+			ensureSessionDir(dirname(this.sessionFile));
+			const fd = openSync(this.sessionFile, "wx", 0o600);
 			try {
 				for (const e of this.fileEntries) {
-					writeFileSync(fd, `${JSON.stringify(e)}\n`);
+					writeFileSync(fd, `${JSON.stringify(redactValue(e))}\n`);
 				}
 			} finally {
 				closeSync(fd);
 			}
 			this.flushed = true;
 		} else {
-			appendFileSync(this.sessionFile, `${JSON.stringify(entry)}\n`);
+			const flag = constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW;
+			const fd = openSync(this._writePath(this.sessionFile), flag, 0o600);
+			try {
+				writeFileSync(fd, `${JSON.stringify(redactValue(entry))}\n`);
+			} finally {
+				closeSync(fd);
+			}
 		}
 	}
 
@@ -1234,7 +1277,14 @@ export class SessionManager {
 			this.sessionNameCache = undefined;
 			this.byId.delete(entry.id);
 			this.leafId = previousLeafId;
-			throw error;
+			const failure =
+				(error as NodeJS.ErrnoException).code === "ELOOP"
+					? new Error(
+							`This conversation is no longer being saved: ${this.sessionFile} was replaced by a link. Remove the link, or start a new session.`,
+						)
+					: error;
+			unsavedListener?.(failure);
+			throw failure;
 		}
 	}
 
@@ -1880,7 +1930,7 @@ export class SessionManager {
 
 		const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(resolvedTargetCwd);
 		if (!existsSync(dir)) {
-			mkdirSync(dir, { recursive: true });
+			mkdirSync(dir, { recursive: true, mode: 0o700 });
 		}
 
 		// Create new session file with new ID but forked content
@@ -1903,12 +1953,12 @@ export class SessionManager {
 		};
 		// Write the header and all non-header entries through one fd. Reopening the file per entry
 		// is slow where open/close is expensive (e.g. filesystem security monitors).
-		const fd = openSync(newSessionFile, "wx");
+		const fd = openSync(newSessionFile, "wx", 0o600);
 		try {
-			writeFileSync(fd, `${JSON.stringify(newHeader)}\n`);
+			writeFileSync(fd, `${JSON.stringify(redactValue(newHeader))}\n`);
 			for (const entry of sourceEntries) {
 				if (entry.type !== "session") {
-					writeFileSync(fd, `${JSON.stringify(entry)}\n`);
+					writeFileSync(fd, `${JSON.stringify(redactValue(entry))}\n`);
 				}
 			}
 		} finally {

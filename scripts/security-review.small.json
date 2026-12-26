@@ -1,0 +1,22 @@
+{
+	"limit": 4000,
+	"files": [
+		"packages/coding-agent/src/layers/secrets.ts",
+		"packages/coding-agent/src/layers/ledger.ts",
+		"packages/coding-agent/src/layers/jobs.ts",
+		{ "path": "packages/coding-agent/src/layers/permissions.ts", "limit": 2500 },
+		"scripts/install/pack.mjs",
+		"scripts/skipped-tests.mjs",
+		"scripts/skipped-tests.test.mjs",
+		"scripts/security-review.mjs",
+		"packages/coding-agent/src/layers/release/install.ts",
+		"packages/coding-agent/src/layers/release/rollback.ts",
+		"packages/coding-agent/src/layers/manifest.ts",
+		"packages/coding-agent/src/layers/output.ts",
+		"packages/coding-agent/src/layers/children.ts",
+		"packages/coding-agent/src/layers/watch.ts",
+		"packages/coding-agent/src/layers/host.ts",
+		"packages/coding-agent/src/layers/sessions.ts",
+		"packages/coding-agent/src/layers/wake.ts"
+	]
+}

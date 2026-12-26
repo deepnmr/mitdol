@@ -12,6 +12,7 @@ import {
 	type TuiMouseEventResult,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
+import { APP_PRODUCT_NAME } from "../../../config.ts";
 import { theme } from "../theme/theme.ts";
 import { ARMIN_HEIGHT, ARMIN_WIDTH, isArminPixel } from "./armin.ts";
 import { RADIUS_RAINBOW, type RadiusColors, radiusCaptions, radiusFrame } from "./easter-egg-radius.ts";
@@ -1579,7 +1580,7 @@ export class EasterEgg3dAnimation implements Component {
 								text: char,
 								color: this.shimmer(index, motion.colors),
 							})),
-							{ text: " extends your Pi", color: text },
+							{ text: ` extends your ${APP_PRODUCT_NAME}`, color: text },
 						]),
 					);
 					break;

@@ -1,0 +1,22 @@
+{
+	"name": "pi",
+	"command": "pi",
+	"displayName": "π",
+	"productName": "Pi",
+	"configDir": ".pi",
+	"envPrefix": "PI",
+	"packageName": "@earendil-works/pi-coding-agent",
+	"version": "0.0.0",
+	"levels": [
+		"engine",
+		"work",
+		"top"
+	],
+	"services": {
+		"versionCheckUrl": "https://pi.dev/api/latest-version",
+		"shareViewerUrl": "https://pi.dev/session/",
+		"installScriptUrl": "https://pi.dev/install.sh",
+		"installerApiUrl": "https://pi.dev/api/installer/releases",
+		"upstreamGateway": true
+	}
+}

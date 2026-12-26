@@ -2,6 +2,8 @@
 // vitest.config.ts) and, beside it, the node:test suites of the scripts and of pi-tui. One after another they took the
 // sum of their times; side by side the run takes about as long as vitest. Arguments go to vitest. The node:test suites'
 // output is printed after vitest's, each under its name.
+// All child suites execute the developer's own trusted working tree.
+// All child suites execute the developer's own trusted working tree.
 
 import { spawn } from "node:child_process";
 import { join } from "node:path";

@@ -3,6 +3,7 @@ import { spawn } from "child_process";
 import { Minimatch } from "minimatch";
 import path from "path";
 import { type Static, Type } from "typebox";
+import { searchExclusions } from "../../layers/search-exclusions.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
 import { existing, findExisting, localEntry, lookupFailure, pathExists, readCandidates } from "./path-utils.ts";
@@ -40,6 +41,8 @@ export const findToolSystemPromptContribution = {
 export type FindToolInput = Static<typeof findSchema>;
 
 const DEFAULT_LIMIT = 1000;
+/** How often one search asks a custom glob for more when excluded names used up its limit. */
+const CUSTOM_GLOB_ROUNDS = 5;
 
 export interface FindToolDetails {
 	truncation?: TruncationResult;
@@ -124,6 +127,7 @@ export function createFindToolDefinition(
 							return;
 						}
 						const searchPath = lookup.candidate.absolutePath;
+						const filter = searchExclusions("find", searchPath, ctx?.sessionManager);
 						// fd treats --max-results 0 as unlimited, so a limit below 1 means 1.
 						const effectiveLimit = Math.max(1, Math.floor(limit ?? DEFAULT_LIMIT));
 
@@ -139,34 +143,45 @@ export function createFindToolDefinition(
 								return;
 							}
 							// One result past the limit tells "exactly N matches" apart from "more than N".
-							const results = await ops.glob(pattern, searchPath, {
-								ignore: ["**/node_modules/**", "**/.git/**"],
-								limit: effectiveLimit + 1,
-							});
-							if (signal?.aborted) {
-								settle(() => reject(new Error("Operation aborted")));
-								return;
+							let requested = effectiveLimit + 1;
+							let results: string[] = [];
+							let unfinished = true;
+							// Excluded names can use up a request: ask for twice as many, a bounded number of times.
+							for (let round = 0; unfinished && round < CUSTOM_GLOB_ROUNDS; round++, requested *= 2) {
+								const candidates = await ops.glob(pattern, searchPath, {
+									ignore: ["**/node_modules/**", "**/.git/**"],
+									limit: requested,
+								});
+								if (signal?.aborted) {
+									settle(() => reject(new Error("Operation aborted")));
+									return;
+								}
+								results = filter.active ? candidates.filter(filter.keepsListed) : candidates;
+								unfinished =
+									results.length < candidates.length &&
+									results.length <= effectiveLimit &&
+									candidates.length >= requested;
 							}
-							if (results.length === 0) {
+							const resultLimitReached = unfinished || results.length > effectiveLimit;
+							if (results.length === 0 && !resultLimitReached) {
 								settle(() =>
 									resolve({
-										content: [{ type: "text", text: "No files found matching pattern" }],
+										content: [{ type: "text", text: filter.empty("No files found matching pattern") }],
 										details: undefined,
 									}),
 								);
 								return;
 							}
 
-							const resultLimitReached = results.length > effectiveLimit;
 							// Relativize paths against the search root for stable output.
 							const relativized = results
 								.slice(0, effectiveLimit)
 								.map((p) => relativizeFindResultPath(p, searchPath));
 							const rawOutput = relativized.join("\n");
 							const truncation = truncateHead(rawOutput, { maxLines: Number.MAX_SAFE_INTEGER });
-							let resultOutput = truncation.content;
+							let resultOutput = truncation.content || "No files found matching pattern";
 							const details: FindToolDetails = {};
-							const notices: string[] = [];
+							const notices = filter.notices;
 							if (resultLimitReached) {
 								notices.push(`${effectiveLimit} results limit reached`);
 								details.resultLimitReached = effectiveLimit;
@@ -249,7 +264,8 @@ export function createFindToolDefinition(
 							args.push("--", "", searchPath);
 						} else {
 							// One result past the limit tells "exactly N matches" apart from "more than N" (#7121).
-							args.push("--glob", "--max-results", String(effectiveLimit + 1));
+							args.push("--glob");
+							if (!filter.active) args.push("--max-results", String(effectiveLimit + 1));
 							if (isPathPattern) args.push("--full-path");
 							if (isRelativePathPattern) {
 								// fd matches the absolute path, so the pattern is prefixed with the glob-escaped
@@ -292,13 +308,13 @@ export function createFindToolDefinition(
 
 						rl.on("line", (rawLine) => {
 							const line = rawLine.replace(/\r$/, "").trim();
-							if (!line) return;
+							if (!line || filter.excludes(line)) return;
 							const result = relativizeFindResultPath(line, searchPath);
 							if (windowsPathMatcher && !windowsPathMatcher.match(isRelativePathPattern ? result : line)) return;
 							if (resultCount === effectiveLimit) {
 								resultLimitReached = true;
 								// Without --max-results, fd keeps listing after the limit.
-								if (windowsPathMatcher) stopChild?.();
+								if (windowsPathMatcher || filter.active) stopChild?.();
 								return;
 							}
 							resultCount++;
@@ -325,7 +341,7 @@ export function createFindToolDefinition(
 							if (resultCount === 0) {
 								settle(() =>
 									resolve({
-										content: [{ type: "text", text: "No files found matching pattern" }],
+										content: [{ type: "text", text: filter.empty("No files found matching pattern") }],
 										details: undefined,
 									}),
 								);
@@ -341,7 +357,7 @@ export function createFindToolDefinition(
 							};
 							let resultOutput = truncation.content;
 							const details: FindToolDetails = {};
-							const notices: string[] = [];
+							const notices = filter.notices;
 							if (resultLimitReached) {
 								notices.push(
 									`${effectiveLimit} results limit reached. Use limit=${effectiveLimit * 2} for more, or refine pattern`,

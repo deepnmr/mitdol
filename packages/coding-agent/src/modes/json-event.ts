@@ -1,5 +1,17 @@
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AgentSessionEvent } from "../core/agent-session.ts";
+import { createEventRedactor, redactValue } from "../layers/secrets.ts";
+
+/** Serialize one subscription with private carry buffers for streamed credentials. */
+export function createJsonEventSerializer(): (event: AgentSessionEvent) => string {
+	const redact = createEventRedactor();
+	return (event) => redact(event).map(serializeJsonEvent).join("");
+}
+
+/** Serialize the event at the JSON stdout boundary without changing the live message. */
+function serializeJsonEvent(event: AgentSessionEvent): string {
+	return `${JSON.stringify(redactValue(toJsonEvent(event)))}\n`;
+}
 
 type WithoutPartial<T> = T extends { partial: unknown } ? Omit<T, "partial"> : T;
 

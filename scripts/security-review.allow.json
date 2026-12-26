@@ -1,0 +1,314 @@
+[
+	{
+		"path": "packages/coding-agent/test/layers/sec6b-interactive-mode.test.ts",
+		"match": "nAPI_\u004bEY=debug_assignment_value_739184\\nend"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec3c-provider.test.ts",
+		"match": "Authorization: \"Bearer $SEC3C_HEADER"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec4c-secrets.test.ts",
+		"match": "\u0041uthorization: Basic [redacted]"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec5s-secrets.test.ts",
+		"match": "\u0074oken=[redacted]"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/scripted-provider.test.ts",
+		"match": "apiKeyEnv: \"TEST_KEY"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec3c-provider.test.ts",
+		"match": "apiKeyEnv: \"SEC3C_TOKEN"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets.test.ts",
+		"match": "apiKeyEnv: \"PROVIDER_VALUE"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets-sinks.test.ts",
+		"match": "escapedSecret \u003d 'escaped-secret-"
+	},
+	{
+		"path": "packages/coding-agent/src/layers/scripted-provider.ts",
+		"match": "apiKey: \"scripted"
+	},
+	{
+		"path": "packages/coding-agent/test/auth-storage.test.ts",
+		"match": "apiKey: \"refreshed-access"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/scripted-provider.test.ts",
+		"match": "apiKey: \"$TEST_KEY"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec3-grep-exclusion.test.ts",
+		"match": "SECRET \u003d \"grep-canary-51c7e2a9"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec3c-debug-log.test.ts",
+		"match": "secret \u003d \"debug-canary-0123456789abcdefghijk"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec3c-print.test.ts",
+		"match": "secret \u003d \"print-diagnostic-canary-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec3c-rpc-events.test.ts",
+		"match": "secret \u003d \"rpc-retry-canary-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec3c-selection.test.ts",
+		"match": "secret \u003d \"selection-canary-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec3c-share.test.ts",
+		"match": "secret \u003d \"share-canary-0123456789abcdef"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec4-sessions.test.ts",
+		"match": "token: \"raw-private-token"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec4c-auth.test.ts",
+		"match": "secret \u003d \"readonly-output-canary-12345"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec4c-diagnostics.test.ts",
+		"match": "secret \u003d \"diagnostic-secret-canary-1234"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec4c-runtime-credentials.test.ts",
+		"match": "secret \u003d \"runtime-cli-secret-12345678"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec4c-secrets.test.ts",
+		"match": "secret \u003d \"basic-credential-12345678"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec4c-secrets.test.ts",
+		"match": "secret \u003d \"bounded-basic-secret-12345678"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec4c-secrets.test.ts",
+		"match": "secret \u003d \"structural-id-secret-1234"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec4c-upload.test.ts",
+		"match": "secret \u003d \"upload-secret-canary-12345"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets-more.test.ts",
+		"match": "PASSWORD: \"env-password-more"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets-more.test.ts",
+		"match": "password: \"password-more-value"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets-more.test.ts",
+		"match": "secret \u003d 'quoted-secret-"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets-more.test.ts",
+		"match": "secret\":\"file-secret-more"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets-more.test.ts",
+		"match": "secret: \"[redacted]"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets.test.ts",
+		"match": "PASSWORD: \"env-password-12345"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets.test.ts",
+		"match": "SECRET: \"env-secret-12345"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets.test.ts",
+		"match": "ToKeN: \"env-token-12345"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets.test.ts",
+		"match": "secret \u003d \"stream-secret-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets.test.ts",
+		"match": "secret: \"[redacted]"
+	},
+	{
+		"path": "scripts/checklist/items/f.mjs",
+		"match": "apiKey: \"REAL_PROVIDER_CREDENTIAL"
+	},
+	{
+		"path": "scripts/checklist/perf-provider.ts",
+		"match": "apiKey: \"scripted"
+	},
+	{
+		"path": "scripts/security-review.test.mjs",
+		"match": "\u0061B1cD2eF3gH4iJ5k\u004c6mN7oP8qR9sT0uV\u0031wX2yZ3aB4cD5eF6"
+	},
+	{
+		"path": "scripts/security-review.test.mjs",
+		"match": "password\u003d\"fixturevalue"
+	},
+	{
+		"path": "scripts/security-review.test.mjs",
+		"match": "password\u003dnevertransmitthis"
+	},
+	{
+		"path": "scripts/security-review.test.mjs",
+		"match": "password\u003dsupersecretvalue"
+	},
+	{
+		"path": "package-lock.json",
+		"match": "token-providers\": \"3.1127.0"
+	},
+	{
+		"path": "package-lock.json",
+		"match": "token-providers\": \"3.1116.0"
+	},
+	{
+		"path": "package-lock.json",
+		"match": "token-providers\":\"3.1127.0"
+	},
+	{
+		"path": "package-lock.json",
+		"match": "token-providers\":\"3.1116.0"
+	},
+	{
+		"path": "packages/coding-agent/install-lock/package-lock.json",
+		"match": "token-providers\": \"3.1127.0"
+	},
+	{
+		"path": "packages/coding-agent/install-lock/package-lock.json",
+		"match": "token-providers\": \"3.1116.0"
+	},
+	{
+		"path": "packages/coding-agent/install-lock/package-lock.json",
+		"match": "token-providers\":\"3.1127.0"
+	},
+	{
+		"path": "packages/coding-agent/install-lock/package-lock.json",
+		"match": "token-providers\":\"3.1116.0"
+	},
+	{
+		"path": "packages/coding-agent/src/core/settings-manager.ts",
+		"match": "\u0044EFAULT_COMPACTION_T\u004fKEN_SETTINGS: Required<CompactionModelOverride>"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec6f-sessions.test.ts",
+		"match": "\u0074oken: \"private-pipe-t\u006fken"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec6g-main.test.ts",
+		"match": "\u0073ecret \u003d \"sec6g-diagnostic-credential-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec6g-main.test.ts",
+		"match": "\u0073ecret \u003d \"sec6g-inline-credential-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec6b-interactive-mode.test.ts",
+		"match": "\u0073ecret \u003d \"debug_assignment_value_739184"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec6b-interactive-mode.test.ts",
+		"match": "\u006eAPI_K\u0045Y\u003d[redacted]\\nend"
+	},
+	{
+		"path": "packages/coding-agent/src/layers/search-exclusions.ts",
+		"match": "\u0074okens: TokenListing):"
+	},
+	{
+		"path": "packages/coding-agent/src/layers/search-exclusions.ts",
+		"match": "\u0054OKEN_LISTING_NOTICE =\n\t\"A credential folder could not be listed, so files with more than one hard link were left out"
+	},
+	{
+		"path": "packages/coding-agent/src/main.ts",
+		"match": "\u0061pi-key=(.*)$/s.exec(arg)?.[1]"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7n-fallback.test.ts",
+		"match": "\u0061piKey: \"test-key"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7n-secrets.test.ts",
+		"match": "\u0073ecret = \"sec7n-folder-token-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7n-secrets.test.ts",
+		"match": "\u0073ecret = \"sec7n-malformed-call-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7n-secrets.test.ts",
+		"match": "\u0073ecret = `sec7n-stream-${deliverAs}-${"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7n-secrets.test.ts",
+		"match": "\u0073ecret = `sec7n-${length}-abcdefghijkl"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7n-selection.test.ts",
+		"match": "\u0073ecret = \"sec7n-screen-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7n-watch-output.test.ts",
+		"match": "\u0073ecret = \"sec7n-watch-secret-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-cred-cli.test.ts",
+		"match": "\u0074oken = \"sec7xDummyMcpKeyQzwv0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-cred-store.test.ts",
+		"match": "\u0074oken = \"refused-sync-token-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-cred-store.test.ts",
+		"match": "\u0074oken = \"sec7xFakeToken0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-layer-host.test.ts",
+		"match": "\u0073ecret = \"sec7x-fixture-value-172"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-ledger-secrets.test.ts",
+		"match": "\u0073ecret = \"raw-sensitive-value-738"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-permissions.test.ts",
+		"match": "\u006eAPI_K\u0045Y=abc\\nneighbour-below\\n"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-permissions.test.ts",
+		"match": "API_K\u0045Y=\", newText: "
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-secret-shapes.test.ts",
+		"match": "\u0070assword = \"p%40ss{word}"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-secret-shapes.test.ts",
+		"match": "\u0074oken: `Authorization: Bearer ${alone}"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7x-secret-stream.test.ts",
+		"match": "\u0073ecret = \"stream-credential-0123456789"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec6e-secrets.test.ts",
+		"match": "\u0070assword = `login${\"Fake\".repeat(3)}"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/sec7n-secrets.test.ts",
+		"match": "\u0073ecret = 'sec7n\"quoted\\\\back\\nline\\tend"
+	},
+	{
+		"path": "packages/coding-agent/test/layers/secrets.test.ts",
+		"match": "\u0073ecret = 'token\"\\\\\\n.*[123456]"
+	}
+]

@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { type Static, Type } from "typebox";
 import { Compile } from "typebox/compile";
 import type { TLocalizedValidationError } from "typebox/error";
+import { parseCredentialFile } from "../layers/secrets.ts";
 import { stripJsonComments } from "../utils/json.ts";
 import { normalizePath } from "../utils/paths.ts";
 import { stripBom } from "../utils/text.ts";
@@ -332,7 +333,7 @@ export class ModelConfig {
 
 		let parsed: unknown;
 		try {
-			parsed = JSON.parse(stripJsonComments(stripBom(content)));
+			parsed = parseCredentialFile(path, stripJsonComments(stripBom(content)), "settings");
 		} catch (error) {
 			return new ModelConfig(
 				new Map(),

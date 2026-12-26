@@ -11,9 +11,12 @@
  * Only value imports count. `import type` / `export type` are erased before Node sees them.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as ts from "typescript/ast";
+import { API } from "typescript/sync";
+import { readText } from "./check-text.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -156,7 +159,7 @@ function walk(entryFile) {
 		const file = queue.pop();
 		if (seen.has(file) || file.endsWith(".json")) continue;
 		seen.add(file);
-		for (const match of readFileSync(file, "utf8").matchAll(SPEC)) {
+		for (const match of readText(file).matchAll(SPEC)) {
 			const target = resolveSpec(match[2], file);
 			if (target) queue.push(target);
 		}
@@ -180,7 +183,121 @@ function expand(pkgDir, entry, target) {
 		.map((name) => [entry.replace("*", name.replace(/\.ts$/, "")), target.replace("*", name.replace(/\.ts$/, ""))]);
 }
 
+/** First runtime module declaration, ignoring comments, strings and type-only imports. */
+export function firstModule(source) {
+	using api = new API();
+	using lease = api.createSourceFile(resolve(ROOT, "entry.ts"), source);
+	const file = lease.sourceFile;
+	for (const statement of file.statements) {
+		if (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly) return statement.moduleSpecifier.text;
+		if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && statement.moduleSpecifier) return statement.moduleSpecifier.text;
+	}
+}
+
+/** Detect writes to internal PI variables, including process/environment aliases and computed writes. */
+export function writesInternalEnvironment(source) {
+	using api = new API();
+	using lease = api.createSourceFile(resolve(ROOT, "entry.ts"), source);
+	const file = lease.sourceFile;
+	const processes = new Set(["process"]);
+	const environments = new Set();
+	const mutators = new Set();
+	const unwrap = (node) => {
+		while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node) || node.kind === ts.SyntaxKind.TypeAssertionExpression) node = node.expression;
+		return node;
+	};
+	const property = (node) => ts.isPropertyAccessExpression(node) ? node.name.text : ts.isElementAccessExpression(node) && ts.isStringLiteral(node.argumentExpression) ? node.argumentExpression.text : undefined;
+	const access = (node) => ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
+	const isProcess = (input) => {
+		const node = unwrap(input);
+		return (ts.isIdentifier(node) && processes.has(node.text)) || (access(node) && property(node) === "process" && ts.isIdentifier(unwrap(node.expression)) && ["global", "globalThis"].includes(unwrap(node.expression).text));
+	};
+	const isEnvironment = (input) => {
+		const node = unwrap(input);
+		return (ts.isIdentifier(node) && environments.has(node.text)) || (access(node) && isProcess(node.expression) && property(node) === "env");
+	};
+	// Fixed point includes aliases declared after use and aliases of aliases; a shadowed alias is conservatively
+	// rejected by this source policy rather than allowing an untracked environment mutation.
+	let changed = true;
+	while (changed) {
+		changed = false;
+		const alias = (node) => {
+			if (ts.isImportDeclaration(node) && ["process", "node:process"].includes(node.moduleSpecifier.text) && !node.importClause?.isTypeOnly) {
+				const clause = node.importClause;
+				if (clause?.name) processes.add(clause.name.text);
+				const bindings = clause?.namedBindings;
+				if (bindings && ts.isNamespaceImport(bindings)) processes.add(bindings.name.text);
+				if (bindings && ts.isNamedImports(bindings)) for (const entry of bindings.elements) if (!entry.isTypeOnly && (entry.propertyName?.text ?? entry.name.text) === "env") environments.add(entry.name.text);
+			}
+			if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isObjectLiteralExpression(unwrap(node.left)) && isProcess(node.right)) {
+				for (const entry of unwrap(node.left).properties) {
+					const name = ts.isShorthandPropertyAssignment(entry) ? entry.name : ts.isPropertyAssignment(entry) ? unwrap(entry.initializer) : undefined;
+					if (entry.name?.text === "env" && name && ts.isIdentifier(name) && !environments.has(name.text)) { environments.add(name.text); changed = true; }
+				}
+			}
+			if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left)) {
+				const set = isProcess(node.right) ? processes : isEnvironment(node.right) ? environments : undefined;
+				if (set && !set.has(node.left.text)) { set.add(node.left.text); changed = true; }
+			}
+			if (ts.isVariableDeclaration(node) && node.initializer) {
+				if (ts.isIdentifier(node.name) && access(node.initializer) && ["set", "assign", "defineProperty", "defineProperties", "deleteProperty"].includes(property(node.initializer))) mutators.add(node.name.text);
+				if (ts.isIdentifier(node.name)) {
+					const set = isProcess(node.initializer) ? processes : isEnvironment(node.initializer) ? environments : undefined;
+					if (set && !set.has(node.name.text)) { set.add(node.name.text); changed = true; }
+				} else if (ts.isObjectBindingPattern(node.name) && isProcess(node.initializer)) {
+					for (const entry of node.name.elements) if ((entry.propertyName?.text ?? entry.name.text) === "env" && ts.isIdentifier(entry.name) && !environments.has(entry.name.text)) { environments.add(entry.name.text); changed = true; }
+				}
+			}
+			node.forEachChild(alias);
+		};
+		alias(file);
+	}
+	const internal = (input) => {
+		const node = unwrap(input);
+		if (isEnvironment(node)) return true;
+		if (access(node)) return isEnvironment(node.expression) && (property(node) === undefined || property(node).startsWith("PI_"));
+		if (ts.isArrayLiteralExpression(node)) return node.elements.some(internal);
+		if (ts.isObjectLiteralExpression(node)) return node.properties.some((entry) => ts.isPropertyAssignment(entry) ? internal(entry.initializer) : ts.isSpreadAssignment(entry) && internal(entry.expression));
+		if (ts.isSpreadElement(node)) return internal(node.expression);
+		if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) return internal(node.left);
+		return false;
+	};
+	let found = false;
+	const visit = (node) => {
+		if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment && internal(node.left)) found = true;
+		if ((ts.isForOfStatement(node) || ts.isForInStatement(node)) && internal(node.initializer)) found = true;
+		if ((ts.isDeleteExpression(node) || ((ts.isPostfixUnaryExpression(node) || ts.isPrefixUnaryExpression(node)) && [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(node.operator))) && internal(node.expression ?? node.operand)) found = true;
+		if (ts.isCallExpression(node) && access(node.expression) && ["assign", "defineProperty", "defineProperties", "set", "deleteProperty"].includes(property(node.expression)) && node.arguments[0] && isEnvironment(node.arguments[0])) found = true;
+		if (ts.isCallExpression(node) && node.arguments.some(isEnvironment) && (ts.isArrowFunction(unwrap(node.expression)) || ts.isFunctionExpression(unwrap(node.expression)) || (ts.isIdentifier(node.expression) && mutators.has(node.expression.text)))) found = true;
+		node.forEachChild(visit);
+	};
+	visit(file);
+	return found;
+}
+
+function check() {
 let failures = 0;
+// Environment normalization is an engine-entry contract; SDK imports must not rewrite their host's environment.
+for (const entry of ["cli.ts", "bun/cli.ts", "rpc-entry.ts"]) {
+	const source = readText(resolve(ROOT, "packages/coding-agent/src", entry));
+	const expected = `${entry.startsWith("bun/") ? "../" : "./"}brand-env.ts`;
+	if (firstModule(source) !== expected) {
+		console.error(`${entry} must import brand-env.ts first`);
+		failures++;
+	}
+}
+for (const file of readdirSync(resolve(ROOT, "packages/coding-agent/src"), { recursive: true })) {
+	if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+	const source = readText(resolve(ROOT, "packages/coding-agent/src", file));
+	// PI_ is the engine's internal namespace regardless of the public brand prefix.
+	// The Linux Bun bootstrap restores the entire inherited environment before brand normalization.
+	// Opened-session startup consumes and deletes its one-shot credentials, including the internal aliases.
+	const checked = file === "layers/sessions.ts" ? source.replace(/delete process\.env\.(?:PI_OPENED_SESSION(?:_TOKEN)?);|delete process\.env\[`\$\{BRAND\.envPrefix\}_OPENED_SESSION(?:_TOKEN)?`\];/g, "") : source;
+	if (!["brand-env.ts", "bun/restore-sandbox-env.ts"].includes(file) && writesInternalEnvironment(checked)) {
+		console.error(`${file} must set internal environment variables through setEngineVariable`);
+		failures++;
+	}
+}
 for (const [pkgDir, budgets] of Object.entries(BUDGETS)) {
 	const manifest = JSON.parse(readFileSync(resolve(ROOT, pkgDir, "package.json"), "utf8"));
 	for (const [entry, budget] of Object.entries(budgets)) {
@@ -224,3 +341,6 @@ if (failures > 0) {
 	process.exit(1);
 }
 console.log("Entry point graphs are within budget.");
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) check();

@@ -1,0 +1,13 @@
+{
+	"name": "trial-numaru",
+	"version": "0.1.0",
+	"level": 1,
+	"engine": "^1.0.0",
+	"main": "index.ts",
+	"description": "Trial work layer that proves the level 1 contract",
+	"product": {
+		"command": "nmr",
+		"displayName": "numaru",
+		"configDir": ".numaru"
+	}
+}

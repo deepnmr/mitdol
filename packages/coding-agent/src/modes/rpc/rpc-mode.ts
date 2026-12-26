@@ -25,6 +25,8 @@ import {
 	waitForRawStdoutBackpressure,
 	writeRawStdout,
 } from "../../core/output-guard.ts";
+import { dispatchLayerRpc, parseLayerRpcRequest, subscribeLayerOutput } from "../../layers/output.ts";
+import { createEventRedactor, redactValue } from "../../layers/secrets.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { writeDiagnosticsToStderr } from "../diagnostics-stderr.ts";
 import { type Theme, theme } from "../interactive/theme/theme.ts";
@@ -59,8 +61,9 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 	let unsubscribeBackpressure: (() => void) | undefined;
 
 	const output = (obj: RpcResponse | RpcExtensionUIRequest | object) => {
-		writeRawStdout(serializeJsonLine(obj));
+		writeRawStdout(serializeJsonLine(redactValue(obj)));
 	};
+	subscribeLayerOutput((record) => output(record));
 
 	const success = <T extends RpcCommand["type"]>(
 		id: string | undefined,
@@ -326,8 +329,9 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 		// Subscribe before binding so events emitted by session_start handlers (e.g. appended entries) reach the client.
 		unsubscribe?.();
 		unsubscribeBackpressure?.();
+		const redactEvent = createEventRedactor();
 		unsubscribe = session.subscribe((event) => {
-			output(toJsonEvent(event));
+			for (const record of redactEvent(event)) output(toJsonEvent(record));
 			if (event.type === "agent_settled") {
 				checkShutdownRequested();
 			}
@@ -720,6 +724,18 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 			}
 
 			default: {
+				const layerRequest = parseLayerRpcRequest(command);
+				if (layerRequest !== undefined) {
+					const result = await dispatchLayerRpc(layerRequest);
+					// `layer_request` is this engine's addition to the command set; the upstream response type does not list it.
+					return {
+						id,
+						type: "response",
+						command: "layer_request",
+						success: result.kind === "ok",
+						...(result.kind === "ok" ? { data: result.data } : { error: result.message }),
+					} as unknown as RpcResponse;
+				}
 				const unknownCommand = command as { type: string };
 				return error(id, unknownCommand.type, `Unknown command: ${unknownCommand.type}`);
 			}

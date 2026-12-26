@@ -1,0 +1,9 @@
+{
+	"note": "Upstream tests that make a real request to a public service. With TEST_NETWORK=blocked they are left out by name and listed in the run's output; without it they run.",
+	"tests": [
+		{
+			"file": "packages/coding-agent/test/model-catalog-protocol.test.ts",
+			"fullName": "model catalog protocol with the current client negotiates the catalog for its version and reaches the OpenRouter API"
+		}
+	]
+}

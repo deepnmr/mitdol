@@ -1,3 +1,5 @@
+import { BRAND } from "../brand.generated.ts";
+import { redactSecrets, redactValue } from "../layers/secrets.ts";
 import type { BugReportBundle } from "./bug-report.ts";
 import { bugReportFiles } from "./bug-report.ts";
 import { getRadiusGatewayUrl } from "./radius.ts";
@@ -13,9 +15,11 @@ export async function uploadBugReport(
 	bundle: BugReportBundle,
 	options: UploadBugReportOptions = {},
 ): Promise<{ id: string }> {
+	// Reports go to the upstream project's account gateway; a build that does not use that gateway sends nothing.
+	if (!BRAND.services.upstreamGateway) throw new Error("Bug report upload is not available in this build");
 	const body = new FormData();
-	for (const file of bugReportFiles(bundle)) {
-		body.append(file.name, new Blob([file.data], { type: file.contentType }), file.name);
+	for (const file of bugReportFiles(redactValue(bundle, []))) {
+		body.append(file.name, new Blob([redactSecrets(file.data)], { type: file.contentType }), file.name);
 	}
 	const response = await fetch(new URL("/v1/bug-reports", options.gatewayUrl ?? getRadiusGatewayUrl()), {
 		method: "POST",

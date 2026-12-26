@@ -1,3 +1,4 @@
+import { BRAND } from "../brand.generated.ts";
 import { APP_NAME } from "../config.ts";
 import type { SourceInfo } from "./source-info.ts";
 
@@ -25,7 +26,16 @@ export const BUILTIN_SLASH_COMMANDS: ReadonlyArray<BuiltinSlashCommand> = [
 	{ name: "export", description: "Export session (HTML default, or specify path: .html/.jsonl)" },
 	{ name: "import", description: "Import a JSONL session, preserving its ID and working directory" },
 	{ name: "share", description: "Share session via a Radius artifact or a GitHub gist" },
-	{ name: "bug", description: "Report a bug to the Pi developers", argumentHint: "<description>" },
+	// Reports go to the upstream project's account gateway: a build that does not use it has no such command.
+	...(BRAND.services.upstreamGateway
+		? [
+				{
+					name: "bug",
+					description: `Report a bug to the ${BRAND.productName} developers`,
+					argumentHint: "<description>",
+				},
+			]
+		: []),
 	{ name: "copy", description: "Copy last agent message to clipboard" },
 	{ name: "name", description: "Set session display name" },
 	{ name: "session", description: "Show session info and stats" },

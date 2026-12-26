@@ -173,7 +173,10 @@ function omitReplacedExtensions(
 			const registeredName = kind === "command" ? `/${rawName}` : kind === "flag" ? `--${rawName}` : rawName;
 			warnings?.push({
 				path: extension.path,
-				warning: `Extension ${replacement.extension.path} registers ${kind} \`${registeredName}\`, so built-in extension \`${builtinName}\` was not loaded. To use \`${builtinName}\`, run \`pi config\` and make sure it is enabled under Built-in extensions, then disable or remove the existing extension. We recommend only having one or the other loaded at a time.`,
+				warning:
+					APP_NAME === "pi"
+						? `Extension ${replacement.extension.path} registers ${kind} \`${registeredName}\`, so built-in extension \`${builtinName}\` was not loaded. To use \`${builtinName}\`, run \`pi config\` and make sure it is enabled under Built-in extensions, then disable or remove the existing extension. We recommend only having one or the other loaded at a time.`
+						: `Skipped built-in extension \`${builtinName}\`: ${replacement.extension.path} already registers ${kind} \`${registeredName}\`. To switch to \`${builtinName}\`, disable or remove the other extension, then run \`${APP_NAME} config\` and enable \`${builtinName}\` under Built-in extensions.`,
 			});
 		}
 		return false;

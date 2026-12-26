@@ -38,8 +38,6 @@ import {
 	Container,
 	type DefaultTextStyle,
 	fuzzyFilter,
-	getCapabilities,
-	hyperlink,
 	Markdown,
 	matchesKey,
 	Spacer,
@@ -57,8 +55,10 @@ import {
 } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import { spawn } from "child_process";
+import { BRAND } from "../../brand.generated.ts";
 import {
 	APP_NAME,
+	APP_PRODUCT_NAME,
 	APP_TITLE,
 	CONFIG_DIR_NAME,
 	detectInstallChange,
@@ -113,6 +113,7 @@ import {
 } from "../../core/model-resolver.ts";
 import { CredentialSynchronizationError } from "../../core/model-runtime.ts";
 import { DefaultPackageManager } from "../../core/package-manager.ts";
+import { writePrivateLog } from "../../core/private-log.ts";
 import { findMatchingProviders } from "../../core/provider-matching.ts";
 import { RADIUS_PROVIDER_ID } from "../../core/radius.ts";
 import { planRadiusMcpServer } from "../../core/radius-mcp.ts";
@@ -138,7 +139,8 @@ import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
 import { getBranchSelection } from "../../core/virtual-models.ts";
 import { addMcpServerConfig } from "../../extensions/mcp/config.ts";
-import { getChangelogPath, getNewEntries, normalizeChangelogLinks, parseChangelog } from "../../utils/changelog.ts";
+import { redactRenderedLines, redactSecrets, redactValue } from "../../layers/secrets.ts";
+import { getChangelogPath, getNewEntries, parseChangelog } from "../../utils/changelog.ts";
 import { copyToClipboard, readClipboardFilePaths, readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
 import { flushStdout } from "../../utils/flush-stdout.ts";
@@ -435,7 +437,7 @@ type LoginProviderCompletionOption = {
 	subscription?: boolean;
 };
 
-const RADIUS_LOGIN_INTRO = "Radius is a service crafted for Pi by the builders of Pi, Earendil Works";
+const RADIUS_LOGIN_INTRO = `Radius is a service crafted for ${APP_PRODUCT_NAME} by Earendil Works`;
 // The Pi to Radius intro (easter-egg-radius.ts) is off: it plays neither on startup nor through /radius.
 const RADIUS_INTRO_ENABLED = false;
 
@@ -1233,7 +1235,10 @@ export class InteractiveMode {
 					`Press ${keyText("app.tools.expand")} to show full startup help${showDetails ? " and loaded resources" : ""}.`,
 				);
 			const onboarding = () =>
-				theme.fg("dim", `Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.`);
+				theme.fg(
+					"dim",
+					`${APP_PRODUCT_NAME} can explain its own features and look up its docs. Ask it how to use or extend ${APP_PRODUCT_NAME}.`,
+				);
 			const header = new BuiltInHeader(
 				() => `${withLogo(compactInstructions())}\n${compactOnboarding()}\n\n${onboarding()}`,
 				() => `${withLogo(expandedInstructions())}\n\n${onboarding()}`,
@@ -1484,7 +1489,7 @@ export class InteractiveMode {
 		}
 
 		if (extendedKeysFormat === "xterm") {
-			return "tmux extended-keys-format is xterm. Pi works best with csi-u. Add `set -g extended-keys-format csi-u` to ~/.tmux.conf and restart tmux.";
+			return `tmux extended-keys-format is xterm. ${APP_PRODUCT_NAME} works best with csi-u. Add \`set -g extended-keys-format csi-u\` to ~/.tmux.conf and restart tmux.`;
 		}
 
 		return undefined;
@@ -1518,7 +1523,7 @@ export class InteractiveMode {
 		}
 		if (newEntries.length > 0) {
 			this.settingsManager.setLastChangelogVersion(VERSION);
-			return newEntries.map((e) => normalizeChangelogLinks(e.content, e)).join("\n\n");
+			return newEntries.map((e) => e.content).join("\n\n");
 		}
 
 		return undefined;
@@ -2407,7 +2412,9 @@ export class InteractiveMode {
 	}
 
 	private crashReportInstructions(): string {
-		const resume = this.session.sessionFile ? `run \`${APP_NAME} -r\` to resume the session, then` : "start pi and";
+		const resume = this.session.sessionFile
+			? `run \`${APP_NAME} -r\` to resume the session, then`
+			: `start ${APP_NAME} and`;
 		return `To report this crash: ${resume} run /bug. The crash details are attached automatically.`;
 	}
 
@@ -5003,13 +5010,6 @@ export class InteractiveMode {
 		const updateInstruction = () =>
 			theme.fg("muted", `New version ${release.version} is available. Run `) +
 			theme.fg("accent", `${APP_NAME} update`);
-		const changelogUrl = "https://pi.dev/changelog";
-		const changelogLine = () => {
-			const changelogLink = getCapabilities().hyperlinks
-				? hyperlink(theme.fg("accent", changelogUrl), changelogUrl)
-				: theme.fg("accent", changelogUrl);
-			return theme.fg("muted", "Changelog: ") + changelogLink;
-		};
 		const note = release.note?.trim();
 
 		this.chatContainer.addChild(new Spacer(1));
@@ -5024,7 +5024,6 @@ export class InteractiveMode {
 			);
 			this.chatContainer.addChild(new Spacer(1));
 		}
-		this.chatContainer.addChild(new ThemedText(changelogLine, 1, 0));
 		this.chatContainer.addChild(new DynamicBorder((text) => theme.fg("warning", text)));
 		this.ui.requestRender();
 	}
@@ -6079,7 +6078,7 @@ export class InteractiveMode {
 					return;
 				}
 				try {
-					await copyToClipboard(text);
+					await copyToClipboard(redactSecrets(text));
 					this.showStatus("Copied selected message to clipboard");
 				} catch (error) {
 					this.showError(error instanceof Error ? error.message : String(error));
@@ -6812,7 +6811,7 @@ export class InteractiveMode {
 
 		this.showSelector((done) => {
 			const selector = new ExtensionSelectorComponent(
-				`Configure the ${providerName} MCP for the best experience within Pi and to add web search?`,
+				`Configure the ${providerName} MCP for the best experience within ${APP_PRODUCT_NAME} and to add web search?`,
 				["Yes", "No"],
 				async (option) => {
 					done();
@@ -7046,6 +7045,10 @@ export class InteractiveMode {
 	}
 
 	private async handleBugCommand(hint: string | undefined): Promise<void> {
+		if (!BRAND.services.upstreamGateway) {
+			this.showError("Bug reports are disabled in this build.");
+			return;
+		}
 		await reportBug(
 			{
 				session: this.session,
@@ -7080,7 +7083,7 @@ export class InteractiveMode {
 		}
 
 		try {
-			await copyToClipboard(text);
+			await copyToClipboard(redactSecrets(text));
 			if (options.flashConfirmation && this.ui instanceof TuiAltScreen) {
 				this.ui.flash("Copied!");
 			} else {
@@ -7205,7 +7208,7 @@ export class InteractiveMode {
 			allEntries.length > 0
 				? allEntries
 						.reverse()
-						.map((e) => normalizeChangelogLinks(e.content, e))
+						.map((e) => e.content)
 						.join("\n\n")
 				: "No changelog entries found.";
 
@@ -7370,6 +7373,7 @@ export class InteractiveMode {
 		const width = this.ui.terminal.columns;
 		const height = this.ui.terminal.rows;
 		const allLines = this.ui.render(width);
+		const redactedLines = redactRenderedLines(allLines);
 
 		const debugLogPath = getDebugLogPath();
 		const debugData = [
@@ -7380,17 +7384,16 @@ export class InteractiveMode {
 			"=== All rendered lines with visible widths ===",
 			...allLines.map((line, idx) => {
 				const vw = visibleWidth(line);
-				const escaped = JSON.stringify(line);
+				const escaped = JSON.stringify(redactedLines[idx]);
 				return `[${idx}] (w=${vw}) ${escaped}`;
 			}),
 			"",
 			"=== Agent messages (JSONL) ===",
-			...this.session.messages.map((msg) => JSON.stringify(msg)),
+			...this.session.messages.map((msg) => JSON.stringify(redactValue(msg))),
 			"",
 		].join("\n");
 
-		fs.mkdirSync(path.dirname(debugLogPath), { recursive: true });
-		fs.writeFileSync(debugLogPath, debugData);
+		writePrivateLog(debugLogPath, redactSecrets(debugData));
 
 		this.chatContainer.addChild(new Spacer(1));
 		this.chatContainer.addChild(

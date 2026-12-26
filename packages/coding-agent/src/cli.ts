@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "./brand-env.ts";
 import { setupCli } from "./cli/setup.ts";
 import { main } from "./main.ts";
 

@@ -1,9 +1,10 @@
+import { setEngineVariable } from "../brand-vars.ts";
 import { APP_NAME } from "../config.ts";
 import { configureHttpDispatcher } from "../core/http-dispatcher.ts";
 
 export function setupCli(): void {
 	process.title = APP_NAME;
-	process.env.PI_CODING_AGENT = "true";
+	setEngineVariable("CODING_AGENT", "true");
 	process.env.AI_AGENT = "pi";
 	process.emitWarning = (() => {}) as typeof process.emitWarning;
 

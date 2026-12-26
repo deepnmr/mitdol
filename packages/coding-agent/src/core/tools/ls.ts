@@ -1,6 +1,7 @@
 import { readdir as fsReaddir, stat as fsStat } from "node:fs/promises";
 import nodePath from "path";
 import { type Static, Type } from "typebox";
+import { searchExclusions } from "../../layers/search-exclusions.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
 import { existing, findExisting, localEntry, lookupFailure, pathExists, readCandidates } from "./path-utils.ts";
 import { lsRenderers } from "./renderers/ls.ts";
@@ -124,7 +125,9 @@ export function createLsToolDefinition(
 						// Format entries with directory indicators.
 						const results: string[] = [];
 						let entryLimitReached = false;
+						const filter = searchExclusions("ls", dirPath, ctx?.sessionManager);
 						for (const entry of entries) {
+							if (filter.excludes(entry)) continue;
 							if (results.length >= effectiveLimit) {
 								entryLimitReached = true;
 								break;
@@ -145,7 +148,10 @@ export function createLsToolDefinition(
 						signal?.removeEventListener("abort", onAbort);
 
 						if (results.length === 0) {
-							resolve({ content: [{ type: "text", text: "(empty directory)" }], details: undefined });
+							resolve({
+								content: [{ type: "text", text: filter.empty("(empty directory)") }],
+								details: undefined,
+							});
 							return;
 						}
 
@@ -155,7 +161,7 @@ export function createLsToolDefinition(
 						let output = truncation.content;
 						const details: LsToolDetails = {};
 						// Build actionable notices for truncation and entry limits.
-						const notices: string[] = [];
+						const notices = filter.notices;
 						if (entryLimitReached) {
 							notices.push(`${effectiveLimit} entries limit reached. Use limit=${effectiveLimit * 2} for more`);
 							details.entryLimitReached = effectiveLimit;

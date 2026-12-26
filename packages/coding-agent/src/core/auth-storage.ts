@@ -9,9 +9,10 @@ import { dirname, join } from "path";
 import lockfile from "proper-lockfile";
 import { setTimeout as sleep } from "timers/promises";
 import { getAgentDir } from "../config.ts";
+import { awaitsReplacement, repairAuthPermissions } from "../layers/auth-permissions.ts";
+import { collectCredentialText, parseCredentialFile, registerSecret } from "../layers/secrets.ts";
 import { raceWithAbortSignal } from "../utils/abort.ts";
 import { getFileRevision, normalizePath } from "../utils/paths.ts";
-import { stripBom } from "../utils/text.ts";
 import { clearConfigValueCacheEntry, isCommandConfigValue, resolveConfigValue } from "./resolve-config-value.ts";
 
 type AuthStorageData = Record<string, Credential>;
@@ -33,8 +34,38 @@ type LockResult<T> = {
 	next?: string;
 };
 
-// The mode applies only on creation so administrator-managed modes and ACLs remain intact.
+// Existing permissive POSIX modes are repaired when storage is opened.
 const AUTH_FILE_WRITE_OPTIONS = { encoding: "utf-8", mode: 0o600 } as const;
+
+/** For the holder of the lock: an exposed file is also replaced, which nobody else writes meanwhile. */
+function secureLockedAuthFile(authPath: string): void {
+	const diagnostic = repairAuthPermissions(authPath, { replaceExposed: true });
+	if (diagnostic) throw new Error(diagnostic);
+}
+
+/**
+ * For callers without the lock: others lose access at once, and an exposed file is replaced under the lock. When
+ * another process holds it (it may be saving a login), the next use replaces the file.
+ */
+function secureAuthFile(authPath: string): void {
+	const diagnostic = repairAuthPermissions(authPath, { replaceExposed: true, deferReplacement: true });
+	if (diagnostic) throw new Error(diagnostic);
+	if (!awaitsReplacement(authPath)) return;
+	let release: (() => void) | undefined;
+	try {
+		release = lockfile.lockSync(authPath);
+	} catch (error) {
+		const { code } = error as NodeJS.ErrnoException;
+		if (code === "ELOCKED") return;
+		// Where no lock can be made no copy can be made either: the attempt below only reports that.
+		if (code !== "EACCES" && code !== "EPERM" && code !== "EROFS") throw error;
+	}
+	try {
+		secureLockedAuthFile(authPath);
+	} finally {
+		release?.();
+	}
+}
 
 type AuthFileReload = {
 	controller: AbortController;
@@ -60,9 +91,13 @@ export interface AuthStorageBackend {
 
 export class FileAuthStorageBackend implements AuthStorageBackend {
 	private authPath: string;
+	private credentials: boolean;
 
-	constructor(authPath: string = join(getAgentDir(), "auth.json")) {
+	/** `credentials: false` is for a file that reuses this locking backend but holds no secrets (the model store). */
+	constructor(authPath: string = join(getAgentDir(), "auth.json"), options: { credentials?: boolean } = {}) {
 		this.authPath = normalizePath(authPath);
+		this.credentials = options.credentials ?? true;
+		if (this.credentials) secureAuthFile(this.authPath);
 	}
 
 	private ensureParentDir(): void {
@@ -102,8 +137,11 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
 		let release: (() => void) | undefined;
 		try {
 			release = this.acquireLockSyncWithRetry(this.authPath);
+			if (this.credentials) secureLockedAuthFile(this.authPath);
 			const current = existsSync(this.authPath) ? readFileSync(this.authPath, "utf-8") : undefined;
+			if (this.credentials && current !== undefined) collectCredentialText(current);
 			const { result, next } = fn(current);
+			if (this.credentials && next !== undefined) collectCredentialText(next);
 			if (next !== undefined) {
 				writeFileSync(this.authPath, next, AUTH_FILE_WRITE_OPTIONS);
 			}
@@ -181,8 +219,11 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
 
 			throwIfCompromised();
 			options?.signal?.throwIfAborted();
+			if (this.credentials) secureLockedAuthFile(this.authPath);
 			const current = existsSync(this.authPath) ? readFileSync(this.authPath, "utf-8") : undefined;
+			if (this.credentials && current !== undefined) collectCredentialText(current);
 			const { result, next } = await fn(current);
+			if (this.credentials && next !== undefined) collectCredentialText(next);
 			throwIfCompromised();
 			options?.signal?.throwIfAborted();
 			if (next !== undefined) {
@@ -208,14 +249,19 @@ export class ReadOnlyAuthStorage implements CredentialStore {
 
 	constructor(authPath: string = join(getAgentDir(), "auth.json")) {
 		this.authPath = normalizePath(authPath);
+		secureAuthFile(this.authPath);
 	}
 
 	private load(): AuthStorageData {
+		// Checked on every load, cached or not: the file may have been created or loosened since construction.
+		secureAuthFile(this.authPath);
 		if (this.data) return this.data;
 
 		let parsed: unknown;
 		try {
-			parsed = JSON.parse(stripBom(readFileSync(this.authPath, "utf-8")));
+			const content = readFileSync(this.authPath, "utf-8");
+			collectCredentialText(content);
+			parsed = parseCredentialFile(this.authPath, content);
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "ENOENT") {
 				this.data = {};
@@ -265,7 +311,9 @@ export class ReadOnlyAuthStorage implements CredentialStore {
 		if (credential.type !== "api_key" || !credential.key || isCommandConfigValue(credential.key)) {
 			return structuredClone(credential);
 		}
-		return { ...credential, key: resolveConfigValue(credential.key, credential.env) };
+		const key = resolveConfigValue(credential.key, credential.env);
+		if (key !== undefined) registerSecret(key);
+		return { ...credential, key };
 	}
 
 	async list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
@@ -365,7 +413,8 @@ export class AuthStorage implements CredentialStore {
 		if (!content) {
 			return {};
 		}
-		return JSON.parse(stripBom(content)) as AuthStorageData;
+		collectCredentialText(content);
+		return parseCredentialFile(this.authPath ?? "auth.json", content) as AuthStorageData;
 	}
 
 	private updateReadState(data: AuthStorageData, revision?: string): void {
@@ -445,7 +494,9 @@ export class AuthStorage implements CredentialStore {
 		options?.signal?.throwIfAborted();
 		if (credential?.type !== "api_key") return credential;
 		if (credential.key === undefined) return credential;
-		return { ...credential, key: resolveConfigValue(credential.key, credential.env) };
+		const key = resolveConfigValue(credential.key, credential.env);
+		if (key !== undefined) registerSecret(key);
+		return { ...credential, key };
 	}
 
 	async modify(
@@ -459,6 +510,7 @@ export class AuthStorage implements CredentialStore {
 		const result = await this.storage.withLockAsync(async (content) => {
 			const currentData = this.parseStorageData(content);
 			const next = await fn(currentData[provider]);
+			if (next !== undefined) collectCredentialText(JSON.stringify(next));
 			if (next === undefined) {
 				latestData = currentData;
 				revision = this.authPath ? getFileRevision(this.authPath) : undefined;
@@ -505,7 +557,10 @@ export function readStoredCredential(
 	authPath: string = join(getAgentDir(), "auth.json"),
 ): Credential | undefined {
 	try {
-		const data = JSON.parse(stripBom(readFileSync(normalizePath(authPath), "utf-8"))) as AuthStorageData;
+		secureAuthFile(normalizePath(authPath));
+		const content = readFileSync(normalizePath(authPath), "utf-8");
+		collectCredentialText(content);
+		const data = parseCredentialFile(authPath, content) as AuthStorageData;
 		return data[providerId];
 	} catch {
 		return undefined;

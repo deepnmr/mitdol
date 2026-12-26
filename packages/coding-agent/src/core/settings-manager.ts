@@ -6,8 +6,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import lockfile from "proper-lockfile";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
+import { parseCredentialFile } from "../layers/secrets.ts";
 import { normalizePath, resolvePath } from "../utils/paths.ts";
-import { stripBom } from "../utils/text.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
 import type {
@@ -65,7 +65,7 @@ function isMergeableObject(value: unknown): value is Record<string, unknown> {
 }
 
 function deepMergeObjects(base: Record<string, unknown>, overrides: Record<string, unknown>): Record<string, unknown> {
-	const result = { ...base };
+	const result: Record<string, unknown> = { __proto__: null, ...base };
 
 	for (const key of Object.keys(overrides)) {
 		const overrideValue = overrides[key];
@@ -73,7 +73,7 @@ function deepMergeObjects(base: Record<string, unknown>, overrides: Record<strin
 			continue;
 		}
 
-		const baseValue = base[key];
+		const baseValue = Object.hasOwn(base, key) ? base[key] : undefined;
 		result[key] =
 			isMergeableObject(baseValue) && isMergeableObject(overrideValue)
 				? deepMergeObjects(baseValue, overrideValue)
@@ -379,8 +379,12 @@ export class SettingsManager {
 		if (!content) {
 			return {};
 		}
-		const settings = JSON.parse(stripBom(content));
-		return SettingsManager.migrateSettings(settings);
+		return SettingsManager.parseSettings(content, scope);
+	}
+
+	private static parseSettings(content: string, scope: SettingsScope): Settings {
+		const settings = parseCredentialFile(`${scope} settings.json`, content, "settings");
+		return SettingsManager.migrateSettings(settings as Record<string, unknown>);
 	}
 
 	private static tryLoadFromStorage(
@@ -618,9 +622,7 @@ export class SettingsManager {
 		modifiedNestedFields: Map<keyof Settings, Set<string>>,
 	): void {
 		this.storage.withLock(scope, (current) => {
-			const currentFileSettings = current
-				? SettingsManager.migrateSettings(JSON.parse(stripBom(current)) as Record<string, unknown>)
-				: {};
+			const currentFileSettings = current ? SettingsManager.parseSettings(current, scope) : {};
 			const mergedSettings: Settings = { ...currentFileSettings };
 			for (const field of modifiedFields) {
 				const value = snapshotSettings[field];

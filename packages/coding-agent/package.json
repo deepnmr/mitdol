@@ -3,11 +3,8 @@
 	"version": "1.11.0",
 	"description": "Coding agent CLI with read, bash, edit, write tools and session management",
 	"type": "module",
-	"piConfig": {
-		"configDir": ".pi"
-	},
 	"bin": {
-		"pi": "dist/bundle/cli.js"
+		"mitdol": "dist/bundle/cli.js"
 	},
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
@@ -86,13 +83,20 @@
 		"agent"
 	],
 	"author": "Mario Zechner",
+	"contributors": [
+		"deepnmr"
+	],
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/earendil-works/pi.git",
+		"url": "git+https://github.com/deepnmr/mitdol.git",
 		"directory": "packages/coding-agent"
 	},
 	"engines": {
 		"node": ">=22.19.0"
+	},
+	"_brandGenerated": "Generated from brand.json by scripts/brand.mjs: bin, piConfig",
+	"piConfig": {
+		"configDir": ".mitdol"
 	}
 }

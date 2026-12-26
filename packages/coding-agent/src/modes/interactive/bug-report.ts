@@ -1,6 +1,8 @@
 import * as path from "node:path";
 import type { Container, EditorComponent, TUI } from "@earendil-works/pi-tui";
+import { BRAND } from "../../brand.generated.ts";
 import { getAuthCredential } from "../../cli/auth-command.ts";
+import { APP_PRODUCT_NAME } from "../../config.ts";
 import type { AgentSession } from "../../core/agent-session.ts";
 import {
 	BUG_REPORT_CUSTOM_ENTRY_TYPE,
@@ -41,8 +43,7 @@ interface BugReportOptions {
 
 type Overlay = Container & { dispose?: () => void };
 
-const DISCLAIMER =
-	"This report goes to the Pi developers (Earendil) and is not shared publicly. It includes your pi version, operating system, the current model and provider configuration (without API keys), loaded extensions, settings, and provider error diagnostics from this session.";
+const DISCLAIMER = `${BRAND.services.upstreamGateway ? `This report about ${APP_PRODUCT_NAME} can be uploaded to the configured report service and is not shared publicly.` : `Reports about ${APP_PRODUCT_NAME} are not sent: uploading is disabled in this build. Export as Zip saves the report locally.`} It includes your ${APP_PRODUCT_NAME} version, operating system, the current model and provider configuration (without API keys), loaded extensions, settings, and provider error diagnostics from this session.`;
 const TRANSCRIPT_NOTE =
 	"The transcript contains your messages, model output, tool calls and their results, including file contents and command output read during this session.";
 
@@ -135,7 +136,7 @@ async function promptForOptions(
 		context,
 		"Bug report",
 		["Upload Report", "Export as Zip", "Cancel"],
-		`Description: ${description || "none"}\nTranscript: ${includeSession ? "included" : "not included"}\nSummary: ${includeSummary ? `written by ${context.session.model?.name ?? "the current model"}` : "none"}\n\nUpload sends the report to ${new URL(getRadiusGatewayUrl()).host}. Export writes a zip archive to the current directory instead.`,
+		`Description: ${description || "none"}\nTranscript: ${includeSession ? "included" : "not included"}\nSummary: ${includeSummary ? `written by ${context.session.model?.name ?? "the current model"}` : "none"}\n\n${BRAND.services.upstreamGateway ? `Upload sends the report to ${new URL(getRadiusGatewayUrl()).host}.` : "Upload is disabled in this build and sends nothing."} Export writes a zip archive to the current directory.`,
 	);
 	if (!delivery || delivery === "Cancel") return undefined;
 	return {

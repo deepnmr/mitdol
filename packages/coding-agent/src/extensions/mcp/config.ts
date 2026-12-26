@@ -30,10 +30,12 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { isMcpServerOverride, mcpNamespace } from "@earendil-works/pi-mcp";
-import { CONFIG_DIR_NAME } from "../../config.ts";
+import { CONFIG_DIR_NAME, getAgentDir } from "../../config.ts";
 import { type McpExposure, type McpServerConfig, validateMcpServerConfig } from "../../core/mcp-servers.ts";
+import { narrowSettingsFile } from "../../layers/auth-permissions.ts";
+import { parseCredentialFile } from "../../layers/secrets.ts";
 import { stripBom } from "../../utils/text.ts";
 
 export type {
@@ -86,9 +88,10 @@ function readConfigFile(path: string, scope: "global" | "project", state: McpCon
 	if (!existsSync(path)) return;
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(stripBom(readFileSync(path, "utf8")));
+		parsed = parseCredentialFile(path, readFileSync(path, "utf8"), "settings");
 	} catch (error) {
-		errors.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+		const message = error instanceof Error ? error.message : String(error);
+		errors.push(message.startsWith(`${path} `) ? message : `${path}: ${message}`);
 		return;
 	}
 	if (!isRecord(parsed) || (parsed.mcpServers !== undefined && !isRecord(parsed.mcpServers))) {
@@ -223,13 +226,17 @@ function editMcpServers(
 	edit: (servers: Record<string, unknown> | undefined, parsed: Record<string, unknown>) => boolean,
 ): void {
 	const text = existsSync(path) ? stripBom(readFileSync(path, "utf8")) : undefined;
-	const parsed: unknown = text === undefined ? {} : JSON.parse(text);
+	const parsed: unknown = text === undefined ? {} : parseCredentialFile(path, text, "settings");
 	if (!isRecord(parsed) || (parsed.mcpServers !== undefined && !isRecord(parsed.mcpServers))) {
 		throw new Error(`${path}: expected an object with an "mcpServers" object`);
 	}
 	const servers = isRecord(parsed.mcpServers) ? parsed.mcpServers : undefined;
 	if (!edit(servers, parsed)) return;
 	const indent = (text && /^([ \t]+)\S/m.exec(text)?.[1]) || "  ";
-	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, `${JSON.stringify(parsed, null, indent)}\n`);
+	// Servers can carry keys in `env` and `headers`. An existing project file keeps the mode its team gave it.
+	const folder = dirname(path);
+	const project = basename(folder) === CONFIG_DIR_NAME && folder !== getAgentDir();
+	mkdirSync(folder, { recursive: true, mode: project ? 0o777 : 0o700 });
+	if (!project && existsSync(path)) narrowSettingsFile(path);
+	writeFileSync(path, `${JSON.stringify(parsed, null, indent)}\n`, { mode: 0o600 });
 }

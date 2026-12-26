@@ -1,0 +1,11 @@
+{
+	"name": "trial-rezong",
+	"version": "0.1.0",
+	"level": 2,
+	"engine": "^1.0.0",
+	"requires": {
+		"trial-numaru": "^0.1.0"
+	},
+	"main": "index.ts",
+	"description": "Trial assistant layer that proves the level 2 contract"
+}

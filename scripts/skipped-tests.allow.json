@@ -1,0 +1,8 @@
+[
+	{
+		"file": "packages/coding-agent/test/auth-storage.test.ts",
+		"from": "AuthStorage preserves the mode of an existing auth file",
+		"to": "AuthStorage repairs the mode of an existing auth file to owner-only",
+		"reason": "The security fix changed the existing-file permission contract from preserving unsafe modes to repairing them; require its replacement test to execute."
+	}
+]

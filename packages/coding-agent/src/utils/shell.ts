@@ -1,7 +1,7 @@
 import { accessSync, constants } from "node:fs";
 import { delimiter, join, win32 } from "node:path";
 import { spawn, spawnSync } from "child_process";
-import { getBinDir } from "../config.ts";
+import { APP_NAME, getBinDir } from "../config.ts";
 
 export interface ShellConfig {
 	shell: string;
@@ -36,7 +36,7 @@ function isLegacyWslBashPath(path: string): boolean {
 // missing, for callers that still append the command to `args`. The `unset` shares the
 // command's first line, so `$LINENO` and error line numbers match `bash -c`; `--` keeps a
 // command that starts with `-` from being read as an option of `eval`.
-const WINDOWS_ENV_COMMAND_RUNNER = `: "\${${SHELL_COMMAND_ENV_VAR}?pi: the command was not passed in ${SHELL_COMMAND_ENV_VAR}}"; eval -- "unset ${SHELL_COMMAND_ENV_VAR}; $${SHELL_COMMAND_ENV_VAR}"`;
+const WINDOWS_ENV_COMMAND_RUNNER = `: "\${${SHELL_COMMAND_ENV_VAR}?${APP_NAME}: the command was not passed in ${SHELL_COMMAND_ENV_VAR}}"; eval -- "unset ${SHELL_COMMAND_ENV_VAR}; $${SHELL_COMMAND_ENV_VAR}"`;
 
 function getBashShellConfig(shell: string): ShellConfig {
 	if (isLegacyWslBashPath(shell)) return { shell, args: ["-s"], commandTransport: "stdin" };

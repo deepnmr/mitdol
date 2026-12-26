@@ -165,14 +165,15 @@ describe("AuthStorage", () => {
 		expect(statSync(authJsonPath).mode & 0o777).toBe(0o600);
 	});
 
-	test.skipIf(process.platform === "win32")("preserves the mode of an existing auth file", async () => {
+	// Upstream keeps an existing file's mode; this engine narrows a credentials file anyone else can read.
+	test.skipIf(process.platform === "win32")("repairs the mode of an existing auth file to owner-only", async () => {
 		writeAuthJson({ anthropic: { type: "api_key", key: "old" } });
 		chmodSync(authJsonPath, 0o660);
 		const storage = AuthStorage.create(authJsonPath);
 
 		await storage.modify("anthropic", async () => ({ type: "api_key", key: "new" }));
 
-		expect(statSync(authJsonPath).mode & 0o777).toBe(0o660);
+		expect(statSync(authJsonPath).mode & 0o777).toBe(0o600);
 	});
 
 	test("modify persists a credential while preserving unrelated external edits", async () => {

@@ -1,10 +1,13 @@
 import type { InlineExtension } from "../core/extensions/types.ts";
+import { createLayersExtension } from "../layers/host.ts";
 import codemodeExtension from "./codemode/index.ts";
 import llamaExtension from "./llama/index.ts";
 import mcpExtension from "./mcp/index.ts";
 import toolSearchExtension from "./tool-search/index.ts";
 
 export const builtInExtensions: InlineExtension[] = [
+	// First, so its permission check sees a tool call before any other extension's hook.
+	{ name: "layers", factory: createLayersExtension(), builtin: true },
 	{ name: "llama.cpp", factory: llamaExtension, builtin: true },
 	// Replaceable: an extension that registers `codemode`, `tool_search`, or `/mcp` (such as a third-party
 	// MCP extension) takes over instead of running alongside the built-in one.
