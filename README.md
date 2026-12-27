@@ -6,9 +6,9 @@ mitdol is a terminal coding agent engine. Resume a saved session or add tools an
 
 ## Install with npm · npm으로 설치
 
-Node.js 22.19+ is required. Once published, install and run without a source checkout:
+Node.js 22.19+ is required. You can install and run mitdol from npm without a source checkout:
 
-Node.js 22.19 이상이 필요합니다. npm에 게시된 뒤에는 소스 없이 설치하고 실행할 수 있습니다.
+Node.js 22.19 이상이 필요합니다. 소스 없이 npm으로 밑돌을 설치하고 실행할 수 있습니다.
 
 ~~~sh
 npm install -g mitdol
