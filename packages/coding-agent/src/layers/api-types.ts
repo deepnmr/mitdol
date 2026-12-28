@@ -426,6 +426,13 @@ export interface LayerApi {
 		) => LayerHandlerReturn<LayerEventMap[Name]["result"]>,
 	): () => void;
 
+	/**
+	 * Approves shell calls (`bash`, `powershell`) that the permission rules would ask about, in this session and its
+	 * child sessions, while `when` returns true. It is asked at every such call. A call the rules deny stays denied, and
+	 * other tools still ask. Only during setup. Meant for a mode the user turned on for this process.
+	 */
+	approveShell(when: () => boolean): void;
+
 	/** Writes one record of this layer into the event output (JSON and RPC modes): `{ type: "layer_event", layer, name, data }`. */
 	emit(name: string, data: unknown): void;
 

@@ -179,6 +179,7 @@ class LayerHost implements LayerHostHandle {
 		[];
 	/** The layers' wrapped `tool_call` hooks in mount order, also run for calls of child sessions. */
 	private toolCallHooks: ToolCallHook[] = [];
+	private shellApprovals: { layer: string; when: () => boolean }[] = [];
 	private unsubscribeFallback: (() => void) | undefined;
 	private unregisterRpc: (() => void) | undefined;
 	private protectedFolders: string[] = [];
@@ -579,6 +580,10 @@ class LayerHost implements LayerHostHandle {
 					unsubscribe?.();
 				};
 			},
+			approveShell: (when) => {
+				setupOnly("a shell approval");
+				register(() => this.shellApprovals.push({ layer: self.name, when }));
+			},
 			emit: (name, data) => this.services.emitOutput({ type: "layer_event", layer: self.name, name, data }),
 			expose: (api) => {
 				layer.exposed = api;
@@ -840,6 +845,12 @@ class LayerHost implements LayerHostHandle {
 					if (result?.block) return result;
 				}
 				return undefined;
+			},
+			approvesShell: async () => {
+				// Layer code is a trust boundary: nothing but true approves, and a failure is a question as before.
+				for (const { layer, when } of this.shellApprovals)
+					if ((await this.services.call(layer, "approveShell", when)) === true) return true;
+				return false;
 			},
 			ledger: () => {
 				if (this.sessionLedger === undefined)

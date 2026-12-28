@@ -348,6 +348,8 @@ export function createPermissionGate(host: HostServices): {
 		}
 		const { action, rule } = decision;
 		if (action === "allow") return undefined;
+		// Only a question can be answered this way: a denied call never gets here with "ask".
+		if (action === "ask" && shell && (await host.approvesShell?.())) return undefined;
 		const source =
 			review && action === "ask"
 				? `protected ${review} file (ask)`

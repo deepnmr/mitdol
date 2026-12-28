@@ -24,7 +24,7 @@ export const BRAND: {
 	configDir: ".mitdol",
 	envPrefix: "MITDOL",
 	packageName: "mitdol",
-	version: "0.1.2",
+	version: "2026.12.28-1",
 	levels: ["mitdol", "numaru", "rezong"],
 	services: {
 		versionCheckUrl: null,

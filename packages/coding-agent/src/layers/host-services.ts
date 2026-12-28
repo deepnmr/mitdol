@@ -21,6 +21,8 @@ export interface HostServices {
 	settings: EngineSettings;
 	/** Every layer folder named or mounted in this session, including launcher and command-line folders. */
 	protectedLayerPaths?(): readonly string[];
+	/** True when a layer approves shell calls the permission rules would ask about. */
+	approvesShell?(): Promise<boolean>;
 	/** The session's ledger. Throws `LAYER_NO_SESSION` before the session started. */
 	ledger(): Ledger;
 	/**

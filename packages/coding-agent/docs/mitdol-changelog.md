@@ -1,5 +1,13 @@
 # 밑돌 변경 기록 · mitdol release notes
 
+## [2026.12.28-1]
+
+- 버전 형식이 `년.월.일-그날의 몇 번째`로 바뀌었습니다. 0.1.2 다음 판입니다.
+- 층의 `requires` 범위가 `-1`이 붙은 버전도 비교합니다. `*`나 `>=0.1.0` 같은 범위가 새 형식을 받아들입니다.
+- 작업 층이 셸 명령의 확인 질문을 대신 승인할 수 있습니다(층 API 1.4.0의 `approveShell`). 사용자가 이번 실행에 한해 켜는 모드를 위한 것입니다. `engine.json`의 거부(`deny`) 규칙과 다른 도구의 확인은 그대로입니다. 층을 쓰지 않으면 달라지는 것이 없습니다.
+
+A work layer can now approve shell commands that would otherwise ask (`approveShell`, layer API 1.4.0), for a mode the user turns on for one run. `deny` rules and the questions of other tools are unchanged. Without a layer nothing changes. Versions are now `year.month.day-count of that day`; this release follows 0.1.2. Ranges in a layer's `requires`, such as `*` or `>=0.1.0`, accept such versions.
+
 ## [0.1.2]
 
 - 시작 화면과 `/changelog`에는 이제 밑돌의 새 소식만 표시합니다.

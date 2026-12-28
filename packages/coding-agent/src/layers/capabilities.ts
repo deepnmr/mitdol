@@ -23,7 +23,7 @@ export const ENGINE_CAPABILITIES: readonly LayerCapability[] = [
 	{ name: "wake", version: "1.0.0" },
 	{ name: "watch", version: "1.0.0" },
 	{ name: "opened-sessions", version: "1.0.0" },
-	{ name: "permissions", version: "1.0.0" },
+	{ name: "permissions", version: "1.1.0" },
 	{ name: "secret-redaction", version: "1.0.0" },
 	{ name: "fallback-models", version: "1.0.0" },
 	{ name: "product-launcher", version: "1.0.0" },

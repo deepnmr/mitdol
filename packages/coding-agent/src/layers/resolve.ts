@@ -138,7 +138,8 @@ function ownProblem(
 				`level ${manifest.level} may only require lower levels, ${dependency} is level ${lower.manifest.level}`,
 			);
 		}
-		if (!satisfies(lower.manifest.version, range)) {
+		// Versions like 2026.12.28-1 count as prereleases, which a plain range check never accepts.
+		if (!satisfies(lower.manifest.version, range, { includePrerelease: true })) {
 			return reject(
 				candidate,
 				"LAYER_DEPENDENCY_VERSION_MISMATCH",

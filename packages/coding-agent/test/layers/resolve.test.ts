@@ -76,6 +76,17 @@ describe("resolveLayers", () => {
 		expect(codes(plan)).toEqual({ top: "LAYER_DEPENDENCY_MISSING" });
 	});
 
+	it.each([
+		["*", true],
+		[">=0.1.0", true],
+		[">=2026.12.28-2", false],
+		["^0.1.0", false],
+	])("compares a dated version with the range %s: %s", (range, mounts) => {
+		const work = layer("work", 1, {}, { version: "2026.12.28-1" });
+		const plan = resolveLayers([layer("top", 2, { work: range }), work], "1.0.0");
+		expect(names(plan.order)).toEqual(mounts ? ["work", "top"] : ["work"]);
+	});
+
 	it("refuses a layer whose lower layer has the wrong version", () => {
 		const plan = resolveLayers([layer("top", 2, { work: "^2.0.0" }), layer("work", 1)], "1.0.0");
 		expect(names(plan.order)).toEqual(["work"]);
