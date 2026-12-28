@@ -1,7 +1,7 @@
 {
-	"version": "1.4.0",
+	"version": "1.5.0",
 	"files": {
-		"api-types.ts": "d1234cf653fc1b3474aa954cd1141cb034fa42b6f0a6303ee305b9d08bd77d3a",
+		"api-types.ts": "fc6610cdd136d3790301dd44f8a7917a7538610107c064fbee6ff534bbb97707",
 		"events.ts": "8f8893fb39d0133f67b91eafa3a03006957419552ed6911803211eacd65069da",
 		"errors.ts": "e157831398c29e137633f79cc2a2ec30b15201db0a58974e8dd67d797211a26e",
 		"manifest.ts": "15ade54854df7b44c1887256d792950c278d6734fd2118170d28b3b1a8bab580"
@@ -39,6 +39,7 @@
 		"LayerProduct",
 		"LayerProvider",
 		"LayerProviderModel",
+		"LayerQueuedMessage",
 		"LayerRunState",
 		"LayerScriptedReply",
 		"LayerScriptedRequest",
@@ -48,6 +49,8 @@
 		"LayerSettings",
 		"LayerSetup",
 		"LayerShortcut",
+		"LayerThinking",
+		"LayerThinkingLevel",
 		"LayerTool",
 		"LayerToolContext",
 		"LayerToolResult",

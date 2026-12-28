@@ -1,5 +1,13 @@
 # 밑돌 변경 기록 · mitdol release notes
 
+## [2026.12.28-2]
+
+- 층의 도구를 필요할 때만 실을 수 있습니다(`exposure: "deferred"`). 모델이 `tool_search`로 찾기 전에는 요청에 들어가지 않습니다. 이런 도구가 있는 층을 쓰면 `tool_search`가 자동으로 켜집니다.
+- 층이 세션의 이름과 생각 수준을 읽고 바꾸며, 사용자가 쓰고 있는 글과 아직 전달되지 않은 자기 메시지를 볼 수 있습니다(층 API 1.5.0).
+- 층을 쓰지 않으면 달라지는 것이 없습니다.
+
+Tools of a layer can now load on demand (`exposure: "deferred"`): they are not part of a request until the model finds them with `tool_search`, which is switched on when a layer has such tools. A layer can read and change the name and thinking level of its session, and see the user's unsent text and its own messages that still wait (layer API 1.5.0). Without a layer nothing changes.
+
 ## [2026.12.28-1]
 
 - 버전 형식이 `년.월.일-그날의 몇 번째`로 바뀌었습니다. 0.1.2 다음 판입니다.

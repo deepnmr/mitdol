@@ -1683,6 +1683,7 @@ export class AgentSession {
 			...(definition.namespace ? { namespace: definition.namespace } : {}),
 			...(definition.annotations ? { annotations: { ...definition.annotations } } : {}),
 			...(definition.reachesTools ? { reachesTools: definition.reachesTools } : {}),
+			...(definition.searchText ? { searchText: definition.searchText } : {}),
 			sourceInfo,
 		}));
 	}
@@ -2728,6 +2729,11 @@ export class AgentSession {
 	/** Number of pending messages (includes both steering and follow-up) */
 	get pendingMessageCount(): number {
 		return this._steeringMessages.length + this._followUpMessages.length;
+	}
+
+	/** Every message handed over that is not part of the conversation yet, those of extensions included. */
+	getQueuedMessages(): readonly AgentMessage[] {
+		return [...this.agent.queuedMessages(), ...this._pendingCustomMessages];
 	}
 
 	/** Get pending steering messages (read-only) */
@@ -3777,6 +3783,7 @@ export class AgentSession {
 					void this.abort();
 				},
 				hasPendingMessages: () => this.pendingMessageCount > 0,
+				getQueuedMessages: () => this.getQueuedMessages(),
 				shutdown: () => {
 					this._extensionShutdownHandler?.();
 				},

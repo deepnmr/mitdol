@@ -2527,6 +2527,7 @@ export class InteractiveMode {
 				this.restoreQueuedMessagesToEditor({ abort: true });
 			},
 			hasPendingMessages: () => this.session.pendingMessageCount > 0,
+			getQueuedMessages: () => this.session.getQueuedMessages(),
 			shutdown: () => {
 				this.shutdownRequested = true;
 			},

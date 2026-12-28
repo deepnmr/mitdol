@@ -1,6 +1,7 @@
 // Builds what a layer sees of the running session and screen (`LayerContext`) from the engine's own context.
 // Everything a layer calls goes through here, so no engine object leaves this file.
 
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext } from "../core/extensions/types.ts";
 import type {
@@ -11,6 +12,7 @@ import type {
 	LayerModelRef,
 	LayerModels,
 	LayerSession,
+	LayerThinking,
 	LayerUi,
 } from "./api-types.ts";
 import { getChildModels } from "./children.ts";
@@ -113,6 +115,7 @@ function createUi(host: ContextHost, layer: string, context: ExtensionContext): 
 			}
 		},
 		setTitle: (title) => ui.setTitle(cleanForTerminal(title, 2000)),
+		editorText: () => ui.getEditorText(),
 		select: async (title, options) => {
 			const safe = options.map((option) => cleanForTerminal(option, 2000));
 			if (new Set(safe).size !== safe.length)
@@ -157,6 +160,14 @@ function createSession(host: ContextHost, layer: string, context: ExtensionConte
 		id: () => manager.getSessionId(),
 		file: () => manager.getSessionFile(),
 		cwd: () => context.cwd,
+		name: () => manager.getSessionName(),
+		setName: (name) => {
+			ownSession(context, "the name");
+			// One line: the name is shown in lists and in the terminal title.
+			const clean = cleanForTerminal(name, 200).replace(/\s+/g, " ").trim();
+			if (clean === "") throw new LayerError("LAYER_INVALID_REGISTRATION", "a session name cannot be empty");
+			pi.setSessionName(clean);
+		},
 		isIdle: () => context.isIdle(),
 		abort: () => context.abort(),
 		compact: () => context.compact(),
@@ -171,11 +182,42 @@ function createSession(host: ContextHost, layer: string, context: ExtensionConte
 				},
 				options,
 			),
+		queued: () => {
+			const prefix = `layer:${layer}:`;
+			return context
+				.getQueuedMessages()
+				.flatMap((message) =>
+					message.role === "custom" && message.customType.startsWith(prefix)
+						? [{ type: message.customType.slice(prefix.length), details: message.details }]
+						: [],
+				);
+		},
 		messages: () => branchMessages(context),
 		entries: createEntries(host, layer, context),
 		model: createModels(host, context),
+		thinking: createThinking(host, context),
 		activeTools: () => pi.getActiveTools(),
 		setActiveTools: (names) => pi.setActiveTools([...names]),
+	};
+}
+
+/** The engine's setters reach the session the layer was mounted in, which is not the sub-session a hook may run for. */
+function ownSession(context: ExtensionContext, what: string): void {
+	if (getChildModels(context.sessionManager) !== undefined)
+		throw new LayerError("LAYER_INVALID_REGISTRATION", `${what} of a sub-session cannot be changed`);
+}
+
+function createThinking(host: ContextHost, context: ExtensionContext): LayerThinking {
+	const list = () => (context.model === undefined ? [] : getSupportedThinkingLevels(context.model));
+	return {
+		current: () => host.pi.getThinkingLevel(),
+		list,
+		set: (level) => {
+			ownSession(context, "the thinking level");
+			if (!list().includes(level))
+				throw new LayerError("LAYER_INVALID_REGISTRATION", `the model does not support thinking level ${level}`);
+			host.pi.setThinkingLevel(level);
+		},
 	};
 }
 

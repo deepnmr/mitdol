@@ -8,7 +8,7 @@ import { ENV_AGENT_DIR } from "../../../src/config.ts";
 import type { ExtensionBindings } from "../../../src/core/agent-session.ts";
 import { createAgentSessionFromServices, createAgentSessionServices } from "../../../src/core/agent-session-runtime.ts";
 import { AuthStorage } from "../../../src/core/auth-storage.ts";
-import type { ExtensionError } from "../../../src/core/extensions/types.ts";
+import type { ExtensionError, ExtensionFactory } from "../../../src/core/extensions/types.ts";
 import { ModelRuntime } from "../../../src/core/model-runtime.ts";
 import { SessionManager } from "../../../src/core/session-manager.ts";
 import { createLayersExtension } from "../../../src/layers/host.ts";
@@ -26,6 +26,7 @@ export async function hostSession(
 	layers: HostLayerFixture[],
 	settings: Record<string, unknown> = {},
 	bindings: ExtensionBindings = {},
+	extensions: ExtensionFactory[] = [],
 ) {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "layer-host-")));
 	vi.stubEnv(ENV_AGENT_DIR, dir);
@@ -74,7 +75,7 @@ export async function hostSession(
 			noSkills: true,
 			noPromptTemplates: true,
 			noThemes: true,
-			extensionFactories: [createLayersExtension()],
+			extensionFactories: [createLayersExtension(), ...extensions],
 		},
 	});
 	const { session } = await createAgentSessionFromServices({

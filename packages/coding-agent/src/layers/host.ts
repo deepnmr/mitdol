@@ -21,6 +21,7 @@ import type {
 } from "../core/extensions/types.ts";
 import { BUILTIN_SLASH_COMMANDS } from "../core/slash-commands.ts";
 import { allToolNames } from "../core/tools/index.ts";
+import { TOOL_SEARCH_TOOL_NAME } from "../extensions/tool-search/tool.ts";
 import type {
 	LayerApi,
 	LayerCommand,
@@ -525,6 +526,8 @@ class LayerHost implements LayerHostHandle {
 				const register = () => {
 					this.toolDefinitions.set(declaration.name, definition);
 					this.pi.registerTool(definition);
+					// During setup the session does not exist yet; its start takes care of these.
+					if (this.context !== undefined) this.offerDeferredTools();
 				};
 				if (layer.settingUp) layer.registrations.push(register);
 				else register();
@@ -739,6 +742,16 @@ class LayerHost implements LayerHostHandle {
 		}
 	}
 
+	/** Makes the deferred tools of layers reachable: through `tool_search`, or directly when that tool is not there. */
+	private offerDeferredTools(): void {
+		const deferred = [...this.toolDefinitions.values()].filter((tool) => tool.exposure === "deferred");
+		if (deferred.length === 0) return;
+		const active = this.pi.getActiveTools();
+		const search = this.pi.getAllTools().some((tool) => tool.name === TOOL_SEARCH_TOOL_NAME && tool.reachesTools);
+		const wanted = search ? [TOOL_SEARCH_TOOL_NAME] : deferred.map((tool) => tool.name);
+		if (wanted.some((name) => !active.includes(name))) this.pi.setActiveTools([...active, ...wanted]);
+	}
+
 	private toToolDefinition(layer: string, tool: LayerTool): ToolDefinition {
 		return {
 			name: tool.name,
@@ -746,6 +759,8 @@ class LayerHost implements LayerHostHandle {
 			description: tool.description,
 			parameters: tool.parameters,
 			...(tool.promptSnippet === undefined ? {} : { promptSnippet: tool.promptSnippet }),
+			...(tool.exposure === undefined ? {} : { exposure: tool.exposure }),
+			...(tool.searchText === undefined ? {} : { searchText: tool.searchText }),
 			execute: async (toolCallId, params, signal, onUpdate, context) => {
 				if (this.diagnostics.isQuarantined(layer)) throw new Error(`layer ${layer} is quarantined in this session`);
 				const base = this.layerContext(layer, context);
@@ -890,6 +905,7 @@ class LayerHost implements LayerHostHandle {
 
 	private async onSessionStart(context: ExtensionContext): Promise<void> {
 		this.context = context;
+		this.offerDeferredTools();
 		for (const warning of takeAuthPermissionWarnings())
 			this.diagnostics.note(ENGINE_OWNER, "LAYER_INVALID_REGISTRATION", "credentials:warning", warning);
 		// A host outlives its session: the engine ends one session and starts the next on the same extensions.

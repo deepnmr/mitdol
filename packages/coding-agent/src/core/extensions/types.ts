@@ -385,6 +385,8 @@ export interface ExtensionContext {
 	abort(): void;
 	/** Whether there are queued messages waiting */
 	hasPendingMessages(): boolean;
+	/** Messages handed over that are not part of the conversation yet, those of extensions included. */
+	getQueuedMessages(): readonly AgentMessage[];
 	/** Gracefully shutdown pi and exit. Available in all contexts. */
 	shutdown(): void;
 	/** Get current context usage for the active model. */
@@ -651,6 +653,9 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
 	 * How the model reaches the tool. Default: `"direct"`. See {@link ToolExposure}.
 	 */
 	exposure?: ToolExposure;
+
+	/** More words `tool_search` finds the tool by. Never sent to the model. */
+	searchText?: string;
 
 	/** Group the tool belongs to, for example its MCP server. */
 	namespace?: ToolNamespace;
@@ -2187,7 +2192,7 @@ export type GetActiveToolsHandler = () => string[];
 /** Tool info with name, description, parameter schema, prompt guidelines, and source metadata. */
 export type ToolInfo = Pick<
 	ToolDefinition,
-	"name" | "description" | "parameters" | "outputSchema" | "promptGuidelines" | "reachesTools"
+	"name" | "description" | "parameters" | "outputSchema" | "promptGuidelines" | "reachesTools" | "searchText"
 > & {
 	exposure: ToolExposure;
 	namespace?: ToolNamespace;
@@ -2290,6 +2295,7 @@ export interface ExtensionContextActions {
 	getSignal: () => AbortSignal | undefined;
 	abort: () => void;
 	hasPendingMessages: () => boolean;
+	getQueuedMessages?: () => readonly AgentMessage[];
 	shutdown: () => void;
 	getContextUsage: () => ContextUsage | undefined;
 	compact: (options?: CompactOptions) => void;

@@ -69,7 +69,7 @@ function searchAndLoad(
 	const catalog = {
 		tools: candidates.map((tool) => ({
 			name: tool.name,
-			description: tool.description,
+			description: tool.searchText ? `${tool.description} ${tool.searchText}` : tool.description,
 			inputSchema: tool.parameters as CodemodeJsonSchema,
 			namespace: tool.namespace?.name,
 		})),

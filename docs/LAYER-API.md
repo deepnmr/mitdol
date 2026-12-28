@@ -1,7 +1,7 @@
 # 층 API (LAYER-API)
 
 이 문서는 `packages/coding-agent/src/layers/` 의 공개 형식 파일에서 생성한다(`node scripts/layer-api.mjs --write`). 손으로 고치지 않는다.
-층 API 버전: `1.4.0`. 공개 기호 56개.
+층 API 버전: `1.5.0`. 공개 기호 59개.
 
 층은 설정 함수 하나를 기본으로 내보내고, 엔진은 그 함수에 `LayerApi` 객체 하나를 넘긴다. 쓰는 법과 예시는 `docs/LAYERS.md` 에 있다.
 
@@ -120,13 +120,21 @@ export interface LayerTool {
 	parameters: TSchema;
 	/** One line for the system prompt's tool list. */
 	promptSnippet?: string;
+	/**
+	 * `direct` (default): the model has the tool from the start. `deferred`: it costs nothing until the model looks for
+	 * it with `tool_search`, which the engine then offers; a tool found once stays for the session. Where `tool_search`
+	 * is switched off, a deferred tool is offered like a direct one.
+	 */
+	exposure?: "direct" | "deferred";
+	/** More words `tool_search` finds the tool by. Never sent to the model. */
+	searchText?: string;
 	execute(args: Record<string, unknown>, context: LayerToolContext): Promise<LayerToolResult>;
 }
 ```
 
 ### LayerCommand
 
-One line for the system prompt's tool list. */ promptSnippet?: string; execute(args: Record<string, unknown>, context: LayerToolContext): Promise<LayerToolResult>; } /** A slash command.
+One line for the system prompt's tool list. */ promptSnippet?: string; /** `direct` (default): the model has the tool from the start. `deferred`: it costs nothing until the model looks for it with `tool_search`, which the engine then offers; a tool found once stays for the session. Where `tool_search` is switched off, a deferred tool is offered like a direct one. / exposure?: "direct" | "deferred"; /** More words `tool_search` finds the tool by. Never sent to the model. */ searchText?: string; execute(args: Record<string, unknown>, context: LayerToolContext): Promise<LayerToolResult>; } /** A slash command.
 
 ```ts
 export interface LayerCommand {
@@ -239,6 +247,8 @@ export interface LayerUi {
 		options?: { placement?: "aboveEditor" | "belowEditor" },
 	): void;
 	setTitle(title: string): void;
+	/** What the user has typed and not sent yet. Empty without a terminal. */
+	editorText(): string;
 	/** Resolves to undefined without a screen or when dismissed. */
 	select(title: string, options: readonly string[]): Promise<string | undefined>;
 	/** Resolves to false without a screen or when dismissed. */
@@ -250,7 +260,7 @@ export interface LayerUi {
 
 ### LayerEntry
 
-Sets or clears one status entry of this layer. */ setStatus(key: string, text: string | undefined): void; /** Sets or clears one widget of this layer: fixed lines, or a function called with the width at each draw. */ setWidget( key: string, content: readonly string[] | ((width: number) => string[]) | undefined, options?: { placement?: "aboveEditor" | "belowEditor" }, ): void; setTitle(title: string): void; /** Resolves to undefined without a screen or when dismissed. */ select(title: string, options: readonly string[]): Promise<string | undefined>; /** Resolves to false without a screen or when dismissed. */ confirm(title: string, message: string): Promise<boolean>; /** Resolves to undefined without a screen or when dismissed. */ input(title: string, placeholder?: string): Promise<string | undefined>; } /** One record a layer stored in the session.
+Sets or clears one status entry of this layer. */ setStatus(key: string, text: string | undefined): void; /** Sets or clears one widget of this layer: fixed lines, or a function called with the width at each draw. */ setWidget( key: string, content: readonly string[] | ((width: number) => string[]) | undefined, options?: { placement?: "aboveEditor" | "belowEditor" }, ): void; setTitle(title: string): void; /** What the user has typed and not sent yet. Empty without a terminal. */ editorText(): string; /** Resolves to undefined without a screen or when dismissed. */ select(title: string, options: readonly string[]): Promise<string | undefined>; /** Resolves to false without a screen or when dismissed. */ confirm(title: string, message: string): Promise<boolean>; /** Resolves to undefined without a screen or when dismissed. */ input(title: string, placeholder?: string): Promise<string | undefined>; } /** One record a layer stored in the session.
 
 ```ts
 export interface LayerEntry {
@@ -287,9 +297,51 @@ export interface LayerModels {
 }
 ```
 
+### LayerThinkingLevel
+
+Models that have credentials configured. */ list(): LayerModelRef[]; /** Switches the running session. Rejects with `LAYER_MODEL_NOT_FOUND` and keeps the current model when unknown. */ set(model: LayerModelRef): Promise<void>; } /** How much the session's model thinks before it answers.
+
+```ts
+export type LayerThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
+/** Reading and changing the thinking level of the running session. The user's default for new sessions stays. */
+export interface LayerThinking {
+	current(): LayerThinkingLevel;
+	/** Levels the current model supports. */
+	list(): LayerThinkingLevel[];
+	/** Throws `LAYER_INVALID_REGISTRATION` and changes nothing when the model does not support the level. */
+	set(level: LayerThinkingLevel): void;
+}
+```
+
+### LayerThinking
+
+Reading and changing the thinking level of the running session. The user's default for new sessions stays.
+
+```ts
+export interface LayerThinking {
+	current(): LayerThinkingLevel;
+	/** Levels the current model supports. */
+	list(): LayerThinkingLevel[];
+	/** Throws `LAYER_INVALID_REGISTRATION` and changes nothing when the model does not support the level. */
+	set(level: LayerThinkingLevel): void;
+}
+```
+
+### LayerQueuedMessage
+
+Levels the current model supports. */ list(): LayerThinkingLevel[]; /** Throws `LAYER_INVALID_REGISTRATION` and changes nothing when the model does not support the level. */ set(level: LayerThinkingLevel): void; } /** A message of this layer that was handed over and is not part of the conversation yet.
+
+```ts
+export interface LayerQueuedMessage {
+	type: string;
+	details: unknown;
+}
+```
+
 ### LayerBranchMessage
 
-Models that have credentials configured. */ list(): LayerModelRef[]; /** Switches the running session. Rejects with `LAYER_MODEL_NOT_FOUND` and keeps the current model when unknown. */ set(model: LayerModelRef): Promise<void>; } /** One message of the current branch, reduced to what a layer may read.
+One message of the current branch, reduced to what a layer may read.
 
 ```ts
 export interface LayerBranchMessage {
@@ -310,6 +362,10 @@ export interface LayerSession {
 	/** Path of the session file, undefined for a session kept in memory only. */
 	file(): string | undefined;
 	cwd(): string;
+	/** Name the session is listed under, undefined when it has none. */
+	name(): string | undefined;
+	/** Throws `LAYER_INVALID_REGISTRATION` for an empty name. */
+	setName(name: string): void;
 	isIdle(): boolean;
 	abort(): void;
 	compact(): void;
@@ -323,10 +379,16 @@ export interface LayerSession {
 		message: { type: string; text: string; details?: unknown; display?: boolean },
 		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" },
 	): void;
+	/**
+	 * Messages of this layer that wait for the running turn. One that is neither here nor in the conversation while the
+	 * session is idle was dropped, for example because the user interrupted the turn.
+	 */
+	queued(): LayerQueuedMessage[];
 	/** Messages of the current branch, oldest first. */
 	messages(): LayerBranchMessage[];
 	entries: LayerEntries;
 	model: LayerModels;
+	thinking: LayerThinking;
 	/** Tool names the model can call now, and replacing that set. */
 	activeTools(): string[];
 	setActiveTools(names: readonly string[]): void;
@@ -335,7 +397,7 @@ export interface LayerSession {
 
 ### LayerContext
 
-Path of the session file, undefined for a session kept in memory only. */ file(): string | undefined; cwd(): string; isIdle(): boolean; abort(): void; compact(): void; /** Sends text as if the user typed it. While a turn runs, `deliverAs` decides between steering it and queueing. */ sendUserMessage(text: string, options?: { deliverAs?: "steer" | "followUp" }): void; /** Adds a message of this layer to the conversation. `triggerTurn` starts a turn when the session is idle; while a turn runs the message is delivered as `deliverAs` says (default: steer). / sendMessage( message: { type: string; text: string; details?: unknown; display?: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" }, ): void; /** Messages of the current branch, oldest first. */ messages(): LayerBranchMessage[]; entries: LayerEntries; model: LayerModels; /** Tool names the model can call now, and replacing that set. */ activeTools(): string[]; setActiveTools(names: readonly string[]): void; } /** What every handler of a layer receives.
+Path of the session file, undefined for a session kept in memory only. */ file(): string | undefined; cwd(): string; /** Name the session is listed under, undefined when it has none. */ name(): string | undefined; /** Throws `LAYER_INVALID_REGISTRATION` for an empty name. */ setName(name: string): void; isIdle(): boolean; abort(): void; compact(): void; /** Sends text as if the user typed it. While a turn runs, `deliverAs` decides between steering it and queueing. */ sendUserMessage(text: string, options?: { deliverAs?: "steer" | "followUp" }): void; /** Adds a message of this layer to the conversation. `triggerTurn` starts a turn when the session is idle; while a turn runs the message is delivered as `deliverAs` says (default: steer). / sendMessage( message: { type: string; text: string; details?: unknown; display?: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" }, ): void; /** Messages of this layer that wait for the running turn. One that is neither here nor in the conversation while the session is idle was dropped, for example because the user interrupted the turn. / queued(): LayerQueuedMessage[]; /** Messages of the current branch, oldest first. */ messages(): LayerBranchMessage[]; entries: LayerEntries; model: LayerModels; thinking: LayerThinking; /** Tool names the model can call now, and replacing that set. */ activeTools(): string[]; setActiveTools(names: readonly string[]): void; } /** What every handler of a layer receives.
 
 ```ts
 export interface LayerContext {

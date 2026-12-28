@@ -119,7 +119,7 @@ export default function setup(api) {
 
 | 하는 일 | API | 비고 |
 |---|---|---|
-| 도구 | `registerTool` | 인자는 스키마로 검사된 뒤 `execute` 에 온다 |
+| 도구 | `registerTool` | 인자는 스키마로 검사된 뒤 `execute` 에 온다. `exposure: "deferred"` 면 모델이 `tool_search` 로 찾기 전에는 싣지 않는다. 찾는 말은 `searchText` 로 더한다. `tool_search` 가 없는 세션에서는 처음부터 싣는다 |
 | 명령 | `registerCommand` | 목록에 층 이름이 붙는다 |
 | 플래그, 단축키 | `registerFlag`, `registerShortcut` | 설정 함수 안에서만 |
 | 모델 | `registerProvider` | 주소형(`endpoint`)과 각본형(`scripted`). 잘못된 선언은 전부 거절 |
@@ -129,6 +129,9 @@ export default function setup(api) {
 | 자기 설정 | `settings` | 층마다 파일 하나. 스키마에 안 맞으면 저장되지 않는다 |
 | 세션 기록 | `context.session.entries` | 다시 열어도 남고 모델에는 보내지 않는다 |
 | 모델 바꾸기 | `context.session.model` | 없는 모델이면 `LAYER_MODEL_NOT_FOUND` |
+| 이름과 생각 수준 | `context.session.name`, `setName`, `thinking` | 하위 세션에서는 바꿀 수 없다. 새 세션의 기본값은 그대로다 |
+| 쓰던 글 | `context.ui.editorText()` | 터미널에서 아직 보내지 않은 글. 터미널이 없으면 빈 글 |
+| 기다리는 메시지 | `context.session.queued()` | 넘겼지만 아직 대화에 들어가지 않은 이 층의 메시지. 쉬는 세션에서 여기에도 대화에도 없으면 버려진 것이다 |
 | 하위 세션 | `children` | 같은 프로세스 안의 별도 대화 |
 | 백그라운드 작업 | `jobs` | 끝나면 세션을 한 번 깨운다 |
 | 밖에서 깨우기 | `wake` | `docs/WAKE.md` |

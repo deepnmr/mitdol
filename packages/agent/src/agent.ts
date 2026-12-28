@@ -164,6 +164,10 @@ class PendingMessageQueue {
 		return this.messages.length > 0;
 	}
 
+	all(): readonly AgentMessage[] {
+		return this.messages;
+	}
+
 	peek(): AgentMessage[] {
 		if (this.mode === "all") return this.messages.slice();
 		const first = this.messages[0];
@@ -338,6 +342,11 @@ export class Agent {
 	/** Returns true when either queue still contains pending messages. */
 	hasQueuedMessages(): boolean {
 		return this.steeringQueue.hasItems() || this.followUpQueue.hasItems();
+	}
+
+	/** Every message that waits in either queue, steering first. */
+	queuedMessages(): AgentMessage[] {
+		return [...this.steeringQueue.all(), ...this.followUpQueue.all()];
 	}
 
 	/** Preview the messages selected for the next turn without consuming them. */

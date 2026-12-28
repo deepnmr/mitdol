@@ -68,6 +68,14 @@ export interface LayerTool {
 	parameters: TSchema;
 	/** One line for the system prompt's tool list. */
 	promptSnippet?: string;
+	/**
+	 * `direct` (default): the model has the tool from the start. `deferred`: it costs nothing until the model looks for
+	 * it with `tool_search`, which the engine then offers; a tool found once stays for the session. Where `tool_search`
+	 * is switched off, a deferred tool is offered like a direct one.
+	 */
+	exposure?: "direct" | "deferred";
+	/** More words `tool_search` finds the tool by. Never sent to the model. */
+	searchText?: string;
 	execute(args: Record<string, unknown>, context: LayerToolContext): Promise<LayerToolResult>;
 }
 
@@ -150,6 +158,8 @@ export interface LayerUi {
 		options?: { placement?: "aboveEditor" | "belowEditor" },
 	): void;
 	setTitle(title: string): void;
+	/** What the user has typed and not sent yet. Empty without a terminal. */
+	editorText(): string;
 	/** Resolves to undefined without a screen or when dismissed. */
 	select(title: string, options: readonly string[]): Promise<string | undefined>;
 	/** Resolves to false without a screen or when dismissed. */
@@ -182,6 +192,24 @@ export interface LayerModels {
 	set(model: LayerModelRef): Promise<void>;
 }
 
+/** How much the session's model thinks before it answers. */
+export type LayerThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
+/** Reading and changing the thinking level of the running session. The user's default for new sessions stays. */
+export interface LayerThinking {
+	current(): LayerThinkingLevel;
+	/** Levels the current model supports. */
+	list(): LayerThinkingLevel[];
+	/** Throws `LAYER_INVALID_REGISTRATION` and changes nothing when the model does not support the level. */
+	set(level: LayerThinkingLevel): void;
+}
+
+/** A message of this layer that was handed over and is not part of the conversation yet. */
+export interface LayerQueuedMessage {
+	type: string;
+	details: unknown;
+}
+
 /** One message of the current branch, reduced to what a layer may read. */
 export interface LayerBranchMessage {
 	role: "user" | "assistant" | "toolResult" | "custom";
@@ -196,6 +224,10 @@ export interface LayerSession {
 	/** Path of the session file, undefined for a session kept in memory only. */
 	file(): string | undefined;
 	cwd(): string;
+	/** Name the session is listed under, undefined when it has none. */
+	name(): string | undefined;
+	/** Throws `LAYER_INVALID_REGISTRATION` for an empty name. */
+	setName(name: string): void;
 	isIdle(): boolean;
 	abort(): void;
 	compact(): void;
@@ -209,10 +241,16 @@ export interface LayerSession {
 		message: { type: string; text: string; details?: unknown; display?: boolean },
 		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" },
 	): void;
+	/**
+	 * Messages of this layer that wait for the running turn. One that is neither here nor in the conversation while the
+	 * session is idle was dropped, for example because the user interrupted the turn.
+	 */
+	queued(): LayerQueuedMessage[];
 	/** Messages of the current branch, oldest first. */
 	messages(): LayerBranchMessage[];
 	entries: LayerEntries;
 	model: LayerModels;
+	thinking: LayerThinking;
 	/** Tool names the model can call now, and replacing that set. */
 	activeTools(): string[];
 	setActiveTools(names: readonly string[]): void;
