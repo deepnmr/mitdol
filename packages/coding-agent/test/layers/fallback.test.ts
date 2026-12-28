@@ -126,6 +126,25 @@ describe("request model fallback", () => {
 		["Request timed out", "connection"],
 		["400 invalid request", undefined],
 		["prompt is too long: 200001 tokens > 200000 maximum", undefined],
+		['404 {"error":{"code":"model_not_found","message":"gone"}}', "model_not_found"],
+		[
+			'404: {"message":"The requested model is not available from the provider.","type":"upstream_error"}',
+			"model_not_found",
+		],
+		[
+			'400: {"message":"The requested model is not available from the provider.","code":"model_not_found"}',
+			"model_not_found",
+		],
+		['404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-old"}}', "model_not_found"],
+		["404 The model `gpt-old` does not exist or you do not have access to it.", "model_not_found"],
+		["models/gemini-old is not found for API version v1", "model_not_found"],
+		["400 The 'gpt-old' model is not supported when using Codex with a ChatGPT account.", "model_not_found"],
+		["unknown provider for model x", "model_not_found"],
+		["404 page not found", undefined],
+		['404 {"error":{"type":"not_found_error","message":"file: abc"}}', undefined],
+		["400 Image input for this model is not supported", undefined],
+		["403 model_not_found", undefined],
+		["404 model_not_found: blocked by content policy", undefined],
 	])("classifies %s", (text, expected) => {
 		expect(classifyProviderFailure(fauxAssistantMessage([], { stopReason: "error", errorMessage: text }))).toBe(
 			expected,
@@ -137,6 +156,7 @@ describe("request model fallback", () => {
 		["429 Too many requests", "rate_limit"],
 		["401 invalid_api_key", "auth"],
 		["connect ECONNREFUSED", "connection"],
+		["404 model_not_found", "model_not_found"],
 	])("recovers %s and restores the selection", async (error, reason) => {
 		const { session, providers, manager, output, feature } = await setup([error]);
 		const switches: unknown[] = [];
@@ -168,13 +188,17 @@ describe("request model fallback", () => {
 		expect(output).toHaveLength(2);
 	});
 
-	it("runs upstream retries before switching and skips them for auth", async () => {
+	it("runs upstream retries before switching and skips them for auth and a missing model", async () => {
 		const first = await setup(["503 unavailable"], true, 2);
 		await first.session.prompt("retry");
 		expect(first.providers[0]!.state.callCount).toBe(3);
 		const second = await setup(["401 invalid key"], true, 2);
 		await second.session.prompt("auth");
 		expect(second.providers[0]!.state.callCount).toBe(1);
+		const third = await setup(["model_not_found: service unavailable for this name"], true, 2);
+		await third.session.prompt("missing");
+		expect(third.output[0]).toMatchObject({ reason: "model_not_found" });
+		expect(third.providers[0]!.state.callCount).toBe(1);
 	});
 
 	it("defers missing-key preflight to per-request authentication recovery", async () => {

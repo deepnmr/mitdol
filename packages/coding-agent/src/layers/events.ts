@@ -66,7 +66,7 @@ export interface ModelFallbackEvent {
 	type: "model_fallback";
 	from: { provider: string; id: string };
 	to: { provider: string; id: string };
-	reason: "server_error" | "rate_limit" | "auth" | "connection";
+	reason: "server_error" | "rate_limit" | "auth" | "connection" | "model_not_found";
 	message: string;
 }
 

@@ -6,7 +6,7 @@ import type { ReadonlySessionManager } from "../core/session-manager.ts";
 import type { LayerModelRef } from "./api-types.ts";
 import type { HostServices } from "./host-services.ts";
 
-export type FallbackReason = "server_error" | "rate_limit" | "auth" | "connection";
+export type FallbackReason = "server_error" | "rate_limit" | "auth" | "connection" | "model_not_found";
 
 export interface ModelFallbackRecord {
 	type: "model_fallback";
@@ -49,6 +49,13 @@ export function parseFallbackModels(raw: unknown): { models: LayerModelRef[]; pr
 const DELIBERATE_REFUSAL =
 	/content.?(?:policy|filter)|safety|moderation|policy violation|blocked by|billing|payment required/i;
 
+/**
+ * The provider does not serve the model it was asked for: the `model_not_found` code, the wordings of OpenAI,
+ * Anthropic, Google and gateways. A missing page or file (a bare 404) and a missing feature of a model are none.
+ */
+const MODEL_NOT_FOUND =
+	/\bmodel_not_found\b|\bunknown provider for model\b|\bthe model\s+[`'"]?[\w.:/-]+[`'"]?\s+does not exist\b|\bnot_found_error\b[^}]{0,120}?\bmodel:\s*[\w.:/-]|\bmodels\/[\w.:-]+ is not found\b|\brequested model is not available\b|\bmodel is not supported when using\b/i;
+
 /** The HTTP status a provider error text states: at its start, in parentheses, or after "status"/"HTTP". */
 function statusOf(text: string): number | undefined {
 	const match =
@@ -60,8 +67,9 @@ function statusOf(text: string): number | undefined {
 
 /**
  * Classifies provider wire errors, excluding overflow, aborts, and partially received connection failures.
- * A stated HTTP status decides: 401 is an authentication failure, 429 a limit, 5xx a server error; every other
- * status (400, 402, 403, 404, ...) and every deliberate refusal is no reason to send the request elsewhere.
+ * A stated HTTP status decides: 401 is an authentication failure, 429 a limit, 5xx a server error, and 400 or 404 a
+ * missing model when the text says so. Every other status (402, 403, ...), every other 400 or 404 and every
+ * deliberate refusal is no reason to send the request elsewhere.
  * Only an error without a status is classified by its wording.
  */
 export function classifyProviderFailure(message: AssistantMessage | Error): FallbackReason | undefined {
@@ -74,8 +82,10 @@ export function classifyProviderFailure(message: AssistantMessage | Error): Fall
 	if (status !== undefined) {
 		if (status === 401) return "auth";
 		if (status === 429) return "rate_limit";
+		if ((status === 400 || status === 404) && MODEL_NOT_FOUND.test(text)) return "model_not_found";
 		return status >= 500 && status <= 599 ? "server_error" : undefined;
 	}
+	if (MODEL_NOT_FOUND.test(text)) return "model_not_found";
 	if (
 		/authentication|unauthorized|invalid.?api.?key|incorrect api key|no api key|missing.*(?:api.?key|credentials)|invalid.*credentials/i.test(
 			text,

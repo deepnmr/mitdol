@@ -4047,7 +4047,11 @@ export class AgentSession {
 	 * Context overflow errors are NOT retryable (handled by compaction instead).
 	 */
 	private _isRetryableError(message: AssistantMessage): boolean {
-		if (getModelFallback(this.sessionManager) && classifyProviderFailure(message) === "auth") return false;
+		if (getModelFallback(this.sessionManager)) {
+			// Asking the same model again cannot help; the next one is asked at once.
+			const reason = classifyProviderFailure(message);
+			if (reason === "auth" || reason === "model_not_found") return false;
+		}
 		// Context overflow is handled by compaction, not retry.
 		if (isContextOverflow(message, (this._modelForMessage(message) ?? this.model)?.contextWindow ?? 0)) return false;
 		return isRetryableAssistantError(message);

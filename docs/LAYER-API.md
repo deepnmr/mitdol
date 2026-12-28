@@ -1,7 +1,7 @@
 # 층 API (LAYER-API)
 
 이 문서는 `packages/coding-agent/src/layers/` 의 공개 형식 파일에서 생성한다(`node scripts/layer-api.mjs --write`). 손으로 고치지 않는다.
-층 API 버전: `1.5.0`. 공개 기호 59개.
+층 API 버전: `1.6.0`. 공개 기호 59개.
 
 층은 설정 함수 하나를 기본으로 내보내고, 엔진은 그 함수에 `LayerApi` 객체 하나를 넘긴다. 쓰는 법과 예시는 `docs/LAYERS.md` 에 있다.
 
@@ -716,7 +716,7 @@ export interface ModelFallbackEvent {
 	type: "model_fallback";
 	from: { provider: string; id: string };
 	to: { provider: string; id: string };
-	reason: "server_error" | "rate_limit" | "auth" | "connection";
+	reason: "server_error" | "rate_limit" | "auth" | "connection" | "model_not_found";
 	message: string;
 }
 ```

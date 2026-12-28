@@ -1,5 +1,12 @@
 # 밑돌 변경 기록 · mitdol release notes
 
+## [2026.12.29-2]
+
+- 제공자가 모델을 더는 제공하지 않으면(`model_not_found` 와 여러 제공자의 같은 뜻의 문구) `fallbackModels` 의 다음 모델이 바로 이어받습니다. 전에는 그 자리에서 요청이 끝났습니다. 정책에 따른 거절, 403, 다른 400·404 오류는 전처럼 넘기지 않습니다.
+- `model_fallback` 의 `reason` 에 `model_not_found` 가 더해졌습니다(층 API 1.6.0). `fallbackModels` 를 적지 않았으면 달라지는 것이 없습니다.
+
+When a provider no longer serves the model (`model_not_found`, or the same in the words of other providers), the next model of `fallbackModels` takes over at once. Before, the request ended there. Refusals by policy, 403 and other 400 or 404 errors still stop. `model_fallback` has the new reason `model_not_found` (layer API 1.6.0). Without `fallbackModels` nothing changes.
+
 ## [2026.12.29-1]
 
 - 임시 폴더 아래의 하위 에이전트 작업 폴더가 그룹 쓰기 가능해도, 그 위에 같은 사용자의 닫힌 폴더(그룹·다른 사람이 들어갈 수 없는 폴더)가 있으면 받아들입니다. umask 가 0002 인 리눅스에서 하위 에이전트가 "Child cwd is group or world writable" 로 거절되던 문제입니다. 누구나 쓸 수 있는 폴더는 그대로 거절합니다.
