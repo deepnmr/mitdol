@@ -136,6 +136,27 @@ describe("explicit child worktree isolation", () => {
 			}
 		},
 	);
+	it("accepts a group-writable child cwd only behind a private folder of the same owner", async () => {
+		const f = await fixture();
+		try {
+			chmodSync(f.dir, 0o700);
+			const hidden = join(f.dir, "group-hidden");
+			mkdirSync(hidden);
+			chmodSync(hidden, 0o775);
+			f.faux.setResponses([fauxAssistantMessage("hidden complete")]);
+			expect((await f.children.forLayer(testLayer).spawn({ prompt: "work", cwd: hidden }).result()).state).toBe(
+				"completed",
+			);
+			chmodSync(f.dir, 0o755);
+			expect(await f.children.forLayer(testLayer).spawn({ prompt: "work", cwd: hidden }).result()).toMatchObject({
+				state: "failed",
+				error: expect.stringContaining("Child cwd is group or world writable"),
+			});
+		} finally {
+			chmodSync(f.dir, 0o700);
+			await f.close();
+		}
+	});
 	it("judges relative paths against the real child worktree cwd and keeps parent guards", async () => {
 		const f = await fixture({ rules: [{ tool: "write", match: "*/secret.txt", action: "deny" }] });
 		const outside = join(f.dir, "unit");

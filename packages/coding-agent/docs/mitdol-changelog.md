@@ -1,5 +1,11 @@
 # 밑돌 변경 기록 · mitdol release notes
 
+## [2026.12.29-1]
+
+- 임시 폴더 아래의 하위 에이전트 작업 폴더가 그룹 쓰기 가능해도, 그 위에 같은 사용자의 닫힌 폴더(그룹·다른 사람이 들어갈 수 없는 폴더)가 있으면 받아들입니다. umask 가 0002 인 리눅스에서 하위 에이전트가 "Child cwd is group or world writable" 로 거절되던 문제입니다. 누구나 쓸 수 있는 폴더는 그대로 거절합니다.
+
+A child agent's folder under the temporary root that is group-writable, as a umask of 0002 makes it, is now accepted when a folder of the same owner above it is closed to group and others. On Linux with that umask, child agents were refused with "Child cwd is group or world writable". World-writable folders are still refused.
+
 ## [2026.12.28-2]
 
 - 층의 도구를 필요할 때만 실을 수 있습니다(`exposure: "deferred"`). 모델이 `tool_search`로 찾기 전에는 요청에 들어가지 않습니다. 이런 도구가 있는 층을 쓰면 `tool_search`가 자동으로 켜집니다.

@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, parse, resolve, sep } from "node:path";
+import { dirname, join, parse, resolve, sep } from "node:path";
 import { BRAND } from "../brand.generated.ts";
 import type { AgentSession } from "../core/agent-session.ts";
 import { AuthStorage } from "../core/auth-storage.ts";
@@ -169,7 +169,7 @@ export function createChildrenFeature(host: HostServices): ChildrenFeature {
 					"LAYER_INVALID_REGISTRATION",
 					`Child cwd refused: not owned by the current user: ${cwd}`,
 				);
-			if (cwd.startsWith(temporary + sep) && (directory.mode & 0o022) !== 0)
+			if (cwd.startsWith(temporary + sep) && writableByOthers(cwd, directory, temporary))
 				throw new LayerError("LAYER_INVALID_REGISTRATION", `Child cwd is group or world writable: ${cwd}`);
 			const parentTools = getParentTools(context.sessionManager);
 			const settingsManager = SettingsManager.inMemory({
@@ -516,4 +516,19 @@ function shortLabel(text: string): string {
 		.replace(/\s+/g, " ")
 		.trim();
 	return line.length <= 60 ? line : `${line.slice(0, 57)}...`;
+}
+
+/**
+ * Whether others can change a child folder under the temporary root. A world-writable folder always counts. A
+ * group-writable one, as a umask of 0002 makes them, does not when a folder of the same owner between the temporary
+ * root and it is closed to group and others: nobody else can reach it.
+ */
+function writableByOthers(cwd: string, directory: { mode: number; uid: number }, temporary: string): boolean {
+	if ((directory.mode & 0o002) !== 0) return true;
+	if ((directory.mode & 0o020) === 0) return false;
+	for (let folder = dirname(cwd); folder.startsWith(temporary + sep); folder = dirname(folder)) {
+		const above = statSync(folder);
+		if (above.uid === directory.uid && (above.mode & 0o077) === 0) return false;
+	}
+	return true;
 }
