@@ -6,7 +6,7 @@
 	"configDir": ".mitdol",
 	"envPrefix": "MITDOL",
 	"packageName": "mitdol",
-	"version": "2026.12.29-2",
+	"version": "2026.12.30-1",
 	"levels": [
 		"mitdol",
 		"numaru",

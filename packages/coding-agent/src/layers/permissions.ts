@@ -20,6 +20,7 @@ import { findExisting, localEntry, readCandidates, resolveToCwd } from "../core/
 import { isLocalPath, resolvePath } from "../utils/paths.ts";
 import { splitBom, stripBom } from "../utils/text.ts";
 import type { HostServices } from "./host-services.ts";
+import { getParentTools } from "./parent-tool-check.ts";
 import { isCredentialAlias, protectCredentials, setSearchPolicy } from "./search-exclusions.ts";
 import { allowanceTexts, hiddenCommandNames, restrictionTexts } from "./shell-simple.ts";
 
@@ -292,6 +293,12 @@ export function createPermissionGate(host: HostServices): {
 			const next = decidePermission(applicable, { tool: event.toolName, text }, search);
 			if (STRICTNESS[next.action] > STRICTNESS[decision.action]) decision = next;
 		}
+		// The results of a tool that took the name of a built-in search pass no filter.
+		const replaced =
+			search &&
+			context.sessionManager &&
+			getParentTools(context.sessionManager)?.overrides().includes(event.toolName);
+		const refusesSearch = replaced ? mayContainDeniedPath : refusesSearchOf;
 		const restricting = parsed.rules.filter(
 			(rule) =>
 				rule.match !== undefined &&
@@ -311,7 +318,7 @@ export function createPermissionGate(host: HostServices): {
 			const matches =
 				restrictions.some((text) => glob(pattern, text, true)) ||
 				values.keys.some((key) => glob(folded, key, true)) ||
-				(search && texts.some((text) => mayContainDeniedPath(text, pattern)));
+				(search && texts.some((text) => refusesSearch(text, pattern)));
 			if (!matches && values.complete) continue;
 			decision = { action: rule.action, rule };
 			unchecked = !matches;
@@ -820,6 +827,17 @@ function searchPolicy(rules: readonly PermissionRule[]) {
 		};
 	}
 	return policies;
+}
+
+/**
+ * A pattern with a leading wildcard names no place, so every folder may contain what it means. Such a rule refuses only
+ * the folders it covers itself; what it means elsewhere is left out of the results (see `searchPolicy`).
+ */
+function refusesSearchOf(root: string, pattern: string): boolean {
+	const folded = protectedKey(pattern);
+	if (!/^[*?]/u.test(folded)) return mayContainDeniedPath(root, pattern);
+	const key = protectedKey(root);
+	return glob(folded, key, true) || glob(folded, key.endsWith(sep) ? key : `${key}${sep}`, true);
 }
 
 function mayContainDeniedPath(root: string, pattern: string): boolean {

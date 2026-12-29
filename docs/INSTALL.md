@@ -8,27 +8,27 @@ Node.js 22.19 이상과 저장소의 개발 의존성이 필요하다. macOS(arm
 npm run build:offline
 work=$(mktemp -d)
 node scripts/install/pack.mjs --out "$work/releases"
-node scripts/install/install.mjs --tarball "$work/releases/mitdol-2026.12.29-2.tgz" --home "$work/example-home"
+node scripts/install/install.mjs --tarball "$work/releases/mitdol-2026.12.30-1.tgz" --home "$work/example-home"
 "$work/example-home/.mitdol/bin/mitdol" --version
 ```
 
-묶음 이름과 명령 이름은 `brand.json`에서 읽는다. 기본 버전은 그 파일의 `version`이다. 형식은 `년.월.일-그날의 몇 번째`이고 월과 일에 0을 붙이지 않는다. 현재 값은 `2026.12.29-2`이다. 다른 판은 별도 사본에서 버전을 바꾸고 `node scripts/brand.mjs --apply`를 실행한 뒤 다시 빌드한다. `pack.mjs`는 빌드하지 않는다. 설치 잠금 파일에 적힌 실행 의존성을 로컬 `node_modules`와 빌드한 워크스페이스에서 복사한다. 필요한 파일이 없으면 실패한다. 루트의 `LICENSE`와 `NOTICE`도 묶음에 넣는다.
+묶음 이름과 명령 이름은 `brand.json`에서 읽는다. 기본 버전은 그 파일의 `version`이다. 형식은 `년.월.일-그날의 몇 번째`이고 월과 일에 0을 붙이지 않는다. 현재 값은 `2026.12.30-1`이다. 다른 판은 별도 사본에서 버전을 바꾸고 `node scripts/brand.mjs --apply`를 실행한 뒤 다시 빌드한다. `pack.mjs`는 빌드하지 않는다. 설치 잠금 파일에 적힌 실행 의존성을 로컬 `node_modules`와 빌드한 워크스페이스에서 복사한다. 필요한 파일이 없으면 실패한다. 루트의 `LICENSE`와 `NOTICE`도 묶음에 넣는다.
 
 묶음을 만들 때 설정 스키마 다섯 개를 현재 제품 이름으로 생성하고 압축 안의 내용과 대조한다. 저장소에 있는 상류 스키마는 바꾸지 않는다.
 
-이미 이전 판을 쓰는 HOME에서 다음 명령으로 2026.12.29-2로 올린다. 두 번째 명령은 이전 판으로 돌아갈 때만 쓴다.
+이미 이전 판을 쓰는 HOME에서 다음 명령으로 2026.12.30-1로 올린다. 두 번째 명령은 이전 판으로 돌아갈 때만 쓴다.
 
 ```sh
-~/.mitdol/bin/mitdol update --from "$work/releases/mitdol-2026.12.29-2.tgz"
+~/.mitdol/bin/mitdol update --from "$work/releases/mitdol-2026.12.30-1.tgz"
 ~/.mitdol/bin/mitdol rollback
 ```
 
-`rollback` 후에는 되돌아간 판의 업데이트 명령이 실행된다. 재활성화를 지원하는 판으로 되돌렸다면 처음과 같은 `~/.mitdol/bin/mitdol update --from "$work/releases/mitdol-2026.12.29-2.tgz"` 명령을 다시 실행한다.
+`rollback` 후에는 되돌아간 판의 업데이트 명령이 실행된다. 재활성화를 지원하는 판으로 되돌렸다면 처음과 같은 `~/.mitdol/bin/mitdol update --from "$work/releases/mitdol-2026.12.30-1.tgz"` 명령을 다시 실행한다.
 
 **아래 절차는 0.1.0 또는 0.1.1로 되돌린 경우에만 필요하다.** 두 구판의 갱신 도구는 남아 있는 판을 다시 활성화하지 못하고 `already exists`로 중단한다. 저장된 판의 실행 파일을 직접 실행하지 않는다. 앞에서 사용한 묶음의 출처와 무결성을 확인한 뒤 별도의 비공개 폴더에 풀어 그 묶음의 업데이트 명령을 쓴다.
 
 ```sh
-archive="$work/releases/mitdol-2026.12.29-2.tgz"
+archive="$work/releases/mitdol-2026.12.30-1.tgz"
 fresh=$(mktemp -d) &&
   tar -xzf "$archive" --no-same-permissions --no-same-owner -C "$fresh" &&
   node "$fresh/package/dist/bundle/cli.js" update --from "$archive"
@@ -41,7 +41,7 @@ fresh=$(mktemp -d) &&
 자기 소유의 비공개 HOME에서 직접 설치한다. 다른 사용자가 쓸 수 있는 HOME에 관리자로 설치하지 않는다.
 업데이트와 되돌리기는 절대 경로 HOME이 필요하다. 직접 지정한 `--home`은 상대 경로도 쓸 수 있다.
 
-설치 파일은 `<HOME>/.mitdol/releases/<묶음 버전>/`에 있다. 기본 설치는 `releases/2026.12.29-2/`을 쓴다. 설치 전에 실행한 `--version`도 묶음 버전과 같아야 한다. `current-version`은 현재 판을 가리킨다. `previous-version`은 마지막 업데이트 직전 판을 기록한다. 되돌리기는 그 기록을 한 번 소비한다. 다시 되돌리면 오류로 끝난다. 예전 판 폴더는 남는다.
+설치 파일은 `<HOME>/.mitdol/releases/<묶음 버전>/`에 있다. 기본 설치는 `releases/2026.12.30-1/`을 쓴다. 설치 전에 실행한 `--version`도 묶음 버전과 같아야 한다. `current-version`은 현재 판을 가리킨다. `previous-version`은 마지막 업데이트 직전 판을 기록한다. 되돌리기는 그 기록을 한 번 소비한다. 다시 되돌리면 오류로 끝난다. 예전 판 폴더는 남는다.
 
 새 묶음은 `staging/`에서 풀고 버전을 확인한다. 성공해야 현재 판을 바꾼다. 실패하면 임시 폴더를 지운다. 설정과 세션은 설치, 업데이트, 되돌리기에서 건드리지 않는다. 전역 설치나 PATH 수정은 하지 않는다.
 

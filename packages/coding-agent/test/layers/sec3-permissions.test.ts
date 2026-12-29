@@ -49,9 +49,11 @@ function fixture(raw: unknown) {
 }
 
 describe("round-three permissions", () => {
-	it.each(["grep", "find", "ls"])("010-1 read path rules protect %s and ancestor searches", async (tool) => {
+	it.each(["grep", "find", "ls"])("010-1 read path rules protect %s", async (tool) => {
 		const f = fixture({ rules: [{ tool: "read", match: "*/secret/*", action: "deny" }] });
-		expect((await f.check(tool, { path: f.dir }))?.block).toBe(true);
+		// A folder above passes: what the rule means is left out of the results (sec5-search-filter, search-wildcard-rules).
+		expect(await f.check(tool, { path: f.dir })).toBeUndefined();
+		expect((await f.check(tool, { path: join(f.dir, "secret") }))?.block).toBe(true);
 		expect((await f.check(tool, { path: join(f.dir, "secret", "key") }))?.block).toBe(true);
 		expect(await f.check("write", { path: join(f.dir, "secret", "key") })).toBeUndefined();
 	});

@@ -1,5 +1,12 @@
 # 밑돌 변경 기록 · mitdol release notes
 
+## [2026.12.30-1]
+
+- `*` 로 시작하는 `deny`·`ask` 규칙(예: 열쇠 파일이나 환경 파일을 막는 규칙)이 하나라도 있으면 모든 폴더의 `grep`·`find`·`ls` 가 거절되던 문제를 고쳤습니다. 이제 그런 규칙은 자기가 가리키는 파일과 폴더의 검색만 거절하고, 다른 폴더를 검색할 때는 해당하는 파일을 결과에서 뺍니다. 결과에는 규칙 때문에 빠진 것이 있을 수 있다는 줄이 붙습니다.
+- 위치를 적은 규칙(`/비밀/*` 같은 것)이 가리키는 곳의 위 폴더 검색은 전처럼 거절합니다. 확장이 `grep`·`find`·`ls` 라는 이름을 가져간 도구도 전처럼 거절합니다.
+
+One `deny` or `ask` rule with a leading wildcard, as rules for key files have it, refused `grep`, `find` and `ls` in every folder. Such a rule now refuses only the files and folders it means; in a search of another folder they are left out of the result, which says so. Searches above a place that a rule names are still refused, and so are tools of extensions that took the name of a search.
+
 ## [2026.12.29-2]
 
 - 제공자가 모델을 더는 제공하지 않으면(`model_not_found` 와 여러 제공자의 같은 뜻의 문구) `fallbackModels` 의 다음 모델이 바로 이어받습니다. 전에는 그 자리에서 요청이 끝났습니다. 정책에 따른 거절, 403, 다른 400·404 오류는 전처럼 넘기지 않습니다.
