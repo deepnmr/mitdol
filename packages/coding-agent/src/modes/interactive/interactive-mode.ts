@@ -3499,7 +3499,8 @@ export class InteractiveMode {
 				this.editor.setText("");
 				return;
 			}
-			if (text === "/bug" || text.startsWith("/bug ")) {
+			// A build without the upstream gateway has no such command of its own: a layer may offer one.
+			if (BRAND.services.upstreamGateway && (text === "/bug" || text.startsWith("/bug "))) {
 				const hint = text.slice("/bug".length).trim();
 				this.editor.setText("");
 				await this.handleBugCommand(hint ? hint : undefined);

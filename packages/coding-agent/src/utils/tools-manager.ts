@@ -3,13 +3,15 @@ import { type SpawnSyncReturns, spawnSync } from "child_process";
 import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
 import { arch, platform } from "os";
 import { join } from "path";
-import { Readable } from "stream";
+import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
 import { getBinDir, VERSION } from "../config.ts";
 import { fetchWithRetry } from "./management-http.ts";
 
 const NETWORK_TIMEOUT_MS = 10_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
+// How long a download may go without a single byte. It is no budget for the whole file: a slow line that keeps
+// delivering may take as long as it needs.
+const DOWNLOAD_STALL_MS = 120_000;
 
 function isOfflineModeEnabled(): boolean {
 	const value = process.env.PI_OFFLINE;
@@ -128,8 +130,27 @@ export async function getLatestVersion(repo: string): Promise<string> {
 }
 
 // Download a file from URL
-async function downloadFile(url: string, dest: string): Promise<void> {
-	const response = await fetchWithRetry(url, undefined, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+export async function downloadFile(url: string, dest: string, stallMs: number = DOWNLOAD_STALL_MS): Promise<void> {
+	const stall = new AbortController();
+	const stalled = () => stall.abort(new Error(`Download stalled: no data for ${stallMs / 1000} s from ${url}`));
+	let watchdog = setTimeout(stalled, stallMs);
+	const alive = () => {
+		clearTimeout(watchdog);
+		watchdog = setTimeout(stalled, stallMs);
+	};
+	try {
+		await receive(url, dest, stall.signal, alive);
+	} catch (error) {
+		// Which part notices the abort first is chance; the person hears why it was aborted.
+		throw stall.signal.aborted ? stall.signal.reason : error;
+	} finally {
+		clearTimeout(watchdog);
+	}
+}
+
+async function receive(url: string, dest: string, signal: AbortSignal, alive: () => void): Promise<void> {
+	const response = await fetchWithRetry(url, { signal });
+	alive();
 
 	if (!response.ok) {
 		throw new Error(`Download failed with HTTP ${response.status}: ${url}`);
@@ -139,8 +160,13 @@ async function downloadFile(url: string, dest: string): Promise<void> {
 		throw new Error("No response body");
 	}
 
-	const fileStream = createWriteStream(dest);
-	await pipeline(Readable.fromWeb(response.body as any), fileStream);
+	const watched = new Transform({
+		transform(chunk, _encoding, done) {
+			alive();
+			done(null, chunk);
+		},
+	});
+	await pipeline(Readable.fromWeb(response.body as any), watched, createWriteStream(dest), { signal });
 }
 
 function findBinaryRecursively(rootDir: string, binaryFileName: string): string | null {

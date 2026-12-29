@@ -13,4 +13,25 @@ describe("disabled upstream bug command", () => {
 		await mode.handleBugCommand(undefined);
 		expect(mode.showError).toHaveBeenCalledWith("Bug reports are disabled in this build.");
 	});
+
+	it("leaves /bug to a layer that offers the command", async () => {
+		const handleBugCommand = vi.fn();
+		const received: string[] = [];
+		const mode: { defaultEditor: { onSubmit?: (text: string) => Promise<void> } } & Record<string, unknown> = {
+			defaultEditor: {},
+			editor: { addToHistory: vi.fn(), setText: vi.fn() },
+			session: { isCompacting: false, isStreaming: false, isBashRunning: false },
+			flushPendingBashComponents: vi.fn(),
+			handleBugCommand,
+			onInputCallback: (text: string) => received.push(text),
+		};
+		const { setupEditorSubmitHandler } = InteractiveMode.prototype as unknown as {
+			setupEditorSubmitHandler(this: typeof mode): void;
+		};
+		setupEditorSubmitHandler.call(mode);
+		await mode.defaultEditor.onSubmit?.("/bug the panel is empty");
+		await mode.defaultEditor.onSubmit?.("/bug");
+		expect(handleBugCommand).not.toHaveBeenCalled();
+		expect(received).toEqual(["/bug the panel is empty", "/bug"]);
+	});
 });

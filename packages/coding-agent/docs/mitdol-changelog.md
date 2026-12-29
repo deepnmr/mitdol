@@ -1,5 +1,12 @@
 # 밑돌 변경 기록 · mitdol release notes
 
+## [2026.12.30-2]
+
+- `fd`·`rg` 를 내려받는 시간을 모두 합쳐 120초로 끊던 것을, 120초 동안 한 바이트도 오지 않을 때만 끊도록 바꿨습니다. 느린 회선에서도 받는 중이면 끝까지 받습니다. 끊을 때는 어느 주소가 얼마 동안 조용했는지 말합니다.
+- 이 판에는 버그 보고를 올리는 곳이 없는데도 터미널이 `/bug` 를 가로채 "disabled in this build" 라고 했습니다. 이제 가로채지 않으므로 층이 `/bug` 명령을 내놓을 수 있습니다.
+
+The download of `fd` and `rg` ended after 120 seconds in all, also when it was only slow. It now ends when nothing has arrived for 120 seconds, and says so. This build has nowhere to upload a bug report, yet the terminal took `/bug` for itself to say that it is disabled; it now leaves the command to a layer that offers one.
+
 ## [2026.12.30-1]
 
 - `*` 로 시작하는 `deny`·`ask` 규칙(예: 열쇠 파일이나 환경 파일을 막는 규칙)이 하나라도 있으면 모든 폴더의 `grep`·`find`·`ls` 가 거절되던 문제를 고쳤습니다. 이제 그런 규칙은 자기가 가리키는 파일과 폴더의 검색만 거절하고, 다른 폴더를 검색할 때는 해당하는 파일을 결과에서 뺍니다. 결과에는 규칙 때문에 빠진 것이 있을 수 있다는 줄이 붙습니다.
