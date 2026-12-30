@@ -521,9 +521,11 @@ function shortLabel(text: string): string {
 /**
  * Whether others can change a child folder under the temporary root. A world-writable folder always counts. A
  * group-writable one, as a umask of 0002 makes them, does not when a folder of the same owner between the temporary
- * root and it is closed to group and others: nobody else can reach it.
+ * root and it is closed to group and others: nobody else can reach it. Never on Windows.
  */
 function writableByOthers(cwd: string, directory: { mode: number; uid: number }, temporary: string): boolean {
+	// Windows reports no such bits: access there is decided by the folder's access list, which is not read here.
+	if (process.platform === "win32") return false;
 	if ((directory.mode & 0o002) !== 0) return true;
 	if ((directory.mode & 0o020) === 0) return false;
 	for (let folder = dirname(cwd); folder.startsWith(temporary + sep); folder = dirname(folder)) {

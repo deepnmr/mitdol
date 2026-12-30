@@ -1,5 +1,13 @@
 # 밑돌 변경 기록 · mitdol release notes
 
+## [2026.12.30-3]
+
+- 윈도우에서 설치 묶음을 설치하고 `mitdol update --from` 을 쓸 수 있습니다(시험판). 런처는 배치 파일 `bin\mitdol.cmd` 이고, 층의 명령을 만드는 `layer link` 도 윈도우에서는 `<명령>.cmd` 를 씁니다. 압축은 윈도우에 들어 있는 `tar.exe` 로 풉니다.
+- 윈도우에서 하위 에이전트가 임시 폴더 아래의 작업 폴더를 "다른 사용자가 쓸 수 있다" 며 거절하던 것을 고쳤습니다. 윈도우에는 그 판단에 쓰는 권한 비트가 없습니다.
+- Windows 11 ARM64, Node.js 22.24 에서 확인했습니다. macOS 와 Linux 의 동작은 달라지지 않습니다.
+
+A release archive can be installed on Windows, and `mitdol update --from` works there (experimental). The launcher is a batch file, `bin\mitdol.cmd`; `layer link` writes `<command>.cmd` on Windows too. The archive is unpacked with the `tar.exe` that comes with Windows. A sub-agent no longer refuses a working folder below the temporary folder on Windows as writable by others: Windows has no permission bits to judge that by. Verified on Windows 11 ARM64 with Node.js 22.24; nothing changes on macOS and Linux.
+
 ## [2026.12.30-2]
 
 - `fd`·`rg` 를 내려받는 시간을 모두 합쳐 120초로 끊던 것을, 120초 동안 한 바이트도 오지 않을 때만 끊도록 바꿨습니다. 느린 회선에서도 받는 중이면 끝까지 받습니다. 끊을 때는 어느 주소가 얼마 동안 조용했는지 말합니다.

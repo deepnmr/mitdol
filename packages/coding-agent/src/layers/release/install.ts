@@ -79,15 +79,58 @@ function quote(value: string): string {
 	return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+const windows = process.platform === "win32";
+
+/** The file name of the managed command's launcher: a batch file on Windows, a shell script elsewhere. */
+export function launcherName(command: string): string {
+	return windows ? `${command}.cmd` : command;
+}
+
+/** The file below `node_modules/.bin` that the launcher runs. Windows gets a module that imports the entry, since links need a privilege there. */
+function entryName(command: string): string {
+	return windows ? `${command}.mjs` : command;
+}
+
 /** The POSIX launcher of the managed command: it runs the release that `current-version` names. */
-function launcherText(root: string, command: string, runtime: string): string {
+function posixLauncherText(root: string, command: string, runtime: string): string {
 	return `#!/bin/sh\nroot=${quote(root)}\n[ ! -L "$root/current-version" ] || exit 1\nversion=$(cat "$root/current-version") || exit 1\ncase "$version" in ''|*[!0-9A-Za-z.+-]*|.|..) exit 1 ;; esac\nexec ${quote(runtime)} "$root/releases/$version/node_modules/.bin/${command}" "$@"\n`;
+}
+
+/**
+ * The Windows launcher. It finds the root from its own place, so the only embedded path is the runtime; cmd
+ * reads a batch file in the console code page, hence the switch to UTF-8 when that path is not ASCII.
+ */
+function windowsLauncherText(command: string, runtime: string): string {
+	if (/["\r\n]/.test(runtime)) throw new Error(`The runtime path cannot be written into a batch file: ${runtime}`);
+	return [
+		"@echo off",
+		"setlocal DisableDelayedExpansion",
+		...(/[^\x00-\x7f]/.test(runtime) ? ["chcp 65001 >nul"] : []),
+		'set "root=%~dp0.."',
+		'set "version="',
+		'set /p version=<"%root%\\current-version"',
+		"if not defined version exit /b 1",
+		// Any character outside the version alphabet leaves a token, and the launcher stops.
+		'for /f "eol=0 delims=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.+-" %%A in ("%version%") do exit /b 1',
+		'if "%version%"=="." exit /b 1',
+		'if "%version%"==".." exit /b 1',
+		`"${runtime.replaceAll("%", "%%")}" "%root%\\releases\\%version%\\node_modules\\.bin\\${command}.mjs" %*`,
+		"exit /b %errorlevel%",
+		"",
+	].join("\r\n");
 }
 
 /** Every launcher shape an installer has written for `command`, for any root and runtime path. */
 function isGeneratedLauncher(text: string, command: string): boolean {
+	if (windows) {
+		const lines = text.split("\r\n");
+		const at = lines.findIndex((line) => line.endsWith(`\\node_modules\\.bin\\${command}.mjs" %*`));
+		if (at < 0) return false;
+		const runtime = /^"([^"]+)" /.exec(lines[at])?.[1].replaceAll("%%", "%");
+		return runtime !== undefined && text === windowsLauncherText(command, runtime);
+	}
 	const word = String.raw`'(?:[^']|'\\'')*'`;
-	const pattern = launcherText("@", command, "@")
+	const pattern = posixLauncherText("@", command, "@")
 		.split("\n")
 		.map((line) => {
 			const escaped = line.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&").replace("'@'", () => word);
@@ -103,7 +146,7 @@ function isGeneratedLauncher(text: string, command: string): boolean {
 function checkLauncher(launcher: string, command: string): void {
 	const foreign = (why: string) =>
 		new Error(
-			`The launcher ${launcher} was not written by this program: ${why}. The current release is unchanged.\nRename or move it:\n  mv -i ${quote(launcher)} ${quote(`${launcher}.mine`)}\nthen run the same command again. If you do not need the file, delete it instead.`,
+			`The launcher ${launcher} was not written by this program: ${why}. The current release is unchanged.\nRename or move it:\n  ${windows ? `move "${launcher}" "${launcher}.mine"` : `mv -i ${quote(launcher)} ${quote(`${launcher}.mine`)}`}\nthen run the same command again. If you do not need the file, delete it instead.`,
 		);
 	const found = lstatSync(launcher, { throwIfNoEntry: false });
 	if (found === undefined) return;
@@ -279,7 +322,8 @@ function checkLegacyCache(cache: string): void {
 
 /** Only the installer-generated command link may be a link. Compare all other entries without following links. */
 function verifyStoredRelease(stage: string, target: string, command: string): string | undefined {
-	const launcher = join(stage, "node_modules", ".bin", command);
+	// On Windows the entry is a regular file and is compared as one.
+	const launcher = windows ? undefined : join(stage, "node_modules", ".bin", entryName(command));
 	let cache: string | undefined;
 	function compare(expected: string, stored: string): void {
 		const mismatch = new Error(`Stored release does not match the supplied package: ${stored}`);
@@ -335,7 +379,7 @@ export async function installTarball(
 	// What would stop the installation later is found here, before the lock or any folder is touched. The same
 	// checks run again under the lock, right before each folder or the launcher is used.
 	for (const path of [root, ...["staging", "releases", "bin"].map((name) => join(root, name))]) checkFolderOwner(path);
-	checkLauncher(join(root, "bin", brand.command), brand.command);
+	checkLauncher(join(root, "bin", launcherName(brand.command)), brand.command);
 	return withReleaseLock(root, () => {
 		const staging = join(root, "staging");
 		refuseLink(root);
@@ -346,25 +390,27 @@ export async function installTarball(
 			// All tar passes must consume the same bytes even if the source path is replaced.
 			const archive = join(stage, "release.tgz");
 			copyFileSync(resolve(tarball), archive, constants.COPYFILE_EXCL);
-			const paths = execFileSync("tar", ["-tzf", archive], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+			// On Windows a GNU tar found on PATH (Git) reads "C:" as a remote host; the system's bsdtar does not.
+			const tar = windows ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+			const paths = execFileSync(tar, ["-tzf", archive], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
 				.trim()
-				.split("\n");
+				.split(/\r?\n/);
 			if (
 				paths.some((path) => !path.startsWith("package/") || path.split("/").includes("..") || path.includes("\\"))
 			) {
 				throw new Error("Tarball paths must stay inside package/");
 			}
-			const listing = execFileSync("tar", ["-tvzf", archive], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+			const listing = execFileSync(tar, ["-tvzf", archive], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 			if (
 				listing
 					.trim()
-					.split("\n")
+					.split(/\r?\n/)
 					.some((line) => !["-", "d"].includes(line[0]))
 			) {
 				throw new Error("Tarball links and special files are not supported");
 			}
 			// Both GNU tar and bsdtar accept these long options; root must not restore archive ownership or modes.
-			execFileSync("tar", ["-xzf", archive, "--no-same-owner", "--no-same-permissions", "-C", stage], {
+			execFileSync(tar, ["-xzf", archive, "--no-same-owner", "--no-same-permissions", "-C", stage], {
 				stdio: "pipe",
 			});
 			rmSync(archive);
@@ -399,21 +445,34 @@ export async function installTarball(
 			mkdirSync(dirname(installed), { recursive: true });
 			renameSync(payload, installed);
 			mkdirSync(join(modules, ".bin"), { recursive: true });
-			symlinkSync(relative(join(modules, ".bin"), join(installed, bin)), join(modules, ".bin", brand.command));
+			const entry = relative(join(modules, ".bin"), join(installed, bin));
+			if (windows)
+				writeFileSync(
+					join(modules, ".bin", entryName(brand.command)),
+					`import ${JSON.stringify(entry.replaceAll("\\", "/"))};\n`,
+					{ flag: "wx" },
+				);
+			else symlinkSync(entry, join(modules, ".bin", entryName(brand.command)));
 			if (reuse) verifyStoredRelease(stage, target, brand.command);
 			const result = execFileSync(process.execPath, [join(installed, bin), "--version"], {
 				cwd: stage,
 				encoding: "utf8",
 				timeout: 30_000,
 				// Cache keys depend on the random staging path and do not belong to the release.
-				env: { ...process.env, HOME: resolve(home), NODE_DISABLE_COMPILE_CACHE: "1" },
+				// os.homedir() reads USERPROFILE on Windows and HOME elsewhere.
+				env: {
+					...process.env,
+					HOME: resolve(home),
+					...(windows ? { USERPROFILE: resolve(home) } : {}),
+					NODE_DISABLE_COMPILE_CACHE: "1",
+				},
 			}).trim();
 			if (result !== version) throw new Error(`Release smoke test returned ${result}; expected ${version}`);
 			refuseLink(root);
 			privateFolder(releases);
 			const binDir = join(root, "bin");
 			privateFolder(binDir);
-			const launcher = join(binDir, brand.command);
+			const launcher = join(binDir, launcherName(brand.command));
 			checkLauncher(launcher, brand.command);
 			if (reuse) {
 				// Recheck after running the staged code. A reused release is never ours to remove on failure.
@@ -426,7 +485,10 @@ export async function installTarball(
 			}
 			const temporary = join(binDir, `.launcher-${randomUUID()}`);
 			try {
-				writeFileSync(temporary, launcherText(root, brand.command, process.execPath), { mode: 0o755, flag: "wx" });
+				const text = windows
+					? windowsLauncherText(brand.command, process.execPath)
+					: posixLauncherText(root, brand.command, process.execPath);
+				writeFileSync(temporary, text, { mode: 0o755, flag: "wx" });
 				renameSync(temporary, launcher);
 			} finally {
 				rmSync(temporary, { force: true });
