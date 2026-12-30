@@ -126,7 +126,7 @@ function windowsLauncherText(root: string, command: string, runtime: string): st
 function isGeneratedLauncher(text: string, command: string): boolean {
 	if (windows) {
 		const lines = text.split("\r\n");
-		const root = lines.map((line) => /^set "root=(.*)"$/.exec(line)?.[1]).find((found) => found !== undefined);
+		const root = lines.map((line) => /^set "root=([^"]*)"$/.exec(line)?.[1]).find((found) => found !== undefined);
 		const runtime = lines
 			.map((line) => /^"([^"]+)" "%root%\\releases\\/.exec(line)?.[1])
 			.find((found) => found !== undefined);
