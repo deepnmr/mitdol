@@ -4,6 +4,7 @@
 
 - 윈도우에서 설치 묶음을 설치하고 `mitdol update --from` 을 쓸 수 있습니다(시험판). 런처는 배치 파일 `bin\mitdol.cmd` 이고, 층의 명령을 만드는 `layer link` 도 윈도우에서는 `<명령>.cmd` 를 씁니다. 압축은 윈도우에 들어 있는 `tar.exe` 로 풉니다.
 - 윈도우에서 하위 에이전트가 임시 폴더 아래의 작업 폴더를 "다른 사용자가 쓸 수 있다" 며 거절하던 것을 고쳤습니다. 윈도우에는 그 판단에 쓰는 권한 비트가 없습니다.
+- 윈도우의 런처는 인자를 `%*` 로 넘기는 배치 파일이라, 인자를 cmd 규칙대로 이스케이프하지 않고 넘기면 `&` 같은 글자가 명령으로 읽힐 수 있습니다. 믿을 수 없는 글을 인자로 넘기지 마세요.
 - Windows 11 ARM64, Node.js 22.24 에서 확인했습니다. macOS 와 Linux 의 동작은 달라지지 않습니다.
 
 A release archive can be installed on Windows, and `mitdol update --from` works there (experimental). The launcher is a batch file, `bin\mitdol.cmd`; `layer link` writes `<command>.cmd` on Windows too. The archive is unpacked with the `tar.exe` that comes with Windows. A sub-agent no longer refuses a working folder below the temporary folder on Windows as writable by others: Windows has no permission bits to judge that by. Verified on Windows 11 ARM64 with Node.js 22.24; nothing changes on macOS and Linux.

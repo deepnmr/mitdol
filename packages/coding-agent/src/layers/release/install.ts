@@ -97,16 +97,18 @@ function posixLauncherText(root: string, command: string, runtime: string): stri
 }
 
 /**
- * The Windows launcher. It finds the root from its own place, so the only embedded path is the runtime; cmd
- * reads a batch file in the console code page, hence the switch to UTF-8 when that path is not ASCII.
+ * The Windows launcher. Root and runtime are embedded, so its text stays the same from one release to the next: an
+ * update that writes it anew while cmd is in it changes nothing cmd would read on. cmd reads a batch file in the
+ * console code page, hence the switch to UTF-8 when a path is not ASCII.
  */
-function windowsLauncherText(command: string, runtime: string): string {
-	if (/["\r\n]/.test(runtime)) throw new Error(`The runtime path cannot be written into a batch file: ${runtime}`);
+function windowsLauncherText(root: string, command: string, runtime: string): string {
+	for (const path of [root, runtime])
+		if (/["\r\n]/.test(path)) throw new Error(`This path cannot be written into a batch file: ${path}`);
 	return [
 		"@echo off",
 		"setlocal DisableDelayedExpansion",
-		...(/[^\x00-\x7f]/.test(runtime) ? ["chcp 65001 >nul"] : []),
-		'set "root=%~dp0.."',
+		...(/[^\x00-\x7f]/.test(root + runtime) ? ["chcp 65001 >nul"] : []),
+		`set "root=${root.replaceAll("%", "%%")}"`,
 		'set "version="',
 		'set /p version=<"%root%\\current-version"',
 		"if not defined version exit /b 1",
@@ -114,9 +116,8 @@ function windowsLauncherText(command: string, runtime: string): string {
 		'for /f "eol=0 delims=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.+-" %%A in ("%version%") do exit /b 1',
 		'if "%version%"=="." exit /b 1',
 		'if "%version%"==".." exit /b 1',
-		// One line: an update writes this file anew while cmd is in it, and cmd reads on at the old place.
-		// "call" reads %errorlevel% after the program has ended; without it the line is expanded before.
-		`"${runtime.replaceAll("%", "%%")}" "%root%\\releases\\%version%\\node_modules\\.bin\\${entryName(command)}" %* & call exit /b %%errorlevel%%`,
+		`"${runtime.replaceAll("%", "%%")}" "%root%\\releases\\%version%\\node_modules\\.bin\\${entryName(command)}" %*`,
+		"exit /b %errorlevel%",
 		"",
 	].join("\r\n");
 }
@@ -125,12 +126,12 @@ function windowsLauncherText(command: string, runtime: string): string {
 function isGeneratedLauncher(text: string, command: string): boolean {
 	if (windows) {
 		const lines = text.split("\r\n");
-		const at = lines.findIndex((line) =>
-			line.endsWith(`\\node_modules\\.bin\\${entryName(command)}" %* & call exit /b %%errorlevel%%`),
-		);
-		if (at < 0) return false;
-		const runtime = /^"([^"]+)" /.exec(lines[at])?.[1].replaceAll("%%", "%");
-		return runtime !== undefined && text === windowsLauncherText(command, runtime);
+		const root = lines.map((line) => /^set "root=(.*)"$/.exec(line)?.[1]).find((found) => found !== undefined);
+		const runtime = lines
+			.map((line) => /^"([^"]+)" "%root%\\releases\\/.exec(line)?.[1])
+			.find((found) => found !== undefined);
+		if (root === undefined || runtime === undefined) return false;
+		return text === windowsLauncherText(root.replaceAll("%%", "%"), command, runtime.replaceAll("%%", "%"));
 	}
 	const word = String.raw`'(?:[^']|'\\'')*'`;
 	const pattern = posixLauncherText("@", command, "@")
@@ -489,7 +490,7 @@ export async function installTarball(
 			const temporary = join(binDir, `.launcher-${randomUUID()}`);
 			try {
 				const text = windows
-					? windowsLauncherText(brand.command, process.execPath)
+					? windowsLauncherText(root, brand.command, process.execPath)
 					: posixLauncherText(root, brand.command, process.execPath);
 				writeFileSync(temporary, text, { mode: 0o755, flag: "wx" });
 				renameSync(temporary, launcher);
