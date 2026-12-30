@@ -114,8 +114,9 @@ function windowsLauncherText(command: string, runtime: string): string {
 		'for /f "eol=0 delims=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.+-" %%A in ("%version%") do exit /b 1',
 		'if "%version%"=="." exit /b 1',
 		'if "%version%"==".." exit /b 1',
-		`"${runtime.replaceAll("%", "%%")}" "%root%\\releases\\%version%\\node_modules\\.bin\\${command}.mjs" %*`,
-		"exit /b %errorlevel%",
+		// One line: an update writes this file anew while cmd is in it, and cmd reads on at the old place.
+		// "call" reads %errorlevel% after the program has ended; without it the line is expanded before.
+		`"${runtime.replaceAll("%", "%%")}" "%root%\\releases\\%version%\\node_modules\\.bin\\${entryName(command)}" %* & call exit /b %%errorlevel%%`,
 		"",
 	].join("\r\n");
 }
@@ -124,7 +125,9 @@ function windowsLauncherText(command: string, runtime: string): string {
 function isGeneratedLauncher(text: string, command: string): boolean {
 	if (windows) {
 		const lines = text.split("\r\n");
-		const at = lines.findIndex((line) => line.endsWith(`\\node_modules\\.bin\\${command}.mjs" %*`));
+		const at = lines.findIndex((line) =>
+			line.endsWith(`\\node_modules\\.bin\\${entryName(command)}" %* & call exit /b %%errorlevel%%`),
+		);
 		if (at < 0) return false;
 		const runtime = /^"([^"]+)" /.exec(lines[at])?.[1].replaceAll("%%", "%");
 		return runtime !== undefined && text === windowsLauncherText(command, runtime);

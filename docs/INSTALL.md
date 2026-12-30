@@ -1,6 +1,6 @@
 # 로컬 설치
 
-Node.js 22.19 이상과 저장소의 개발 의존성이 필요하다. macOS(arm64)와 Linux(x64)는 같은 설치 묶음을 쓴다. Windows(arm64에서 확인)도 같은 묶음을 쓰며 시험판이다: 런처는 `bin\\mitdol.cmd`이고, 아래 예의 셸 명령은 PowerShell이나 cmd에 맞게 바꿔 쓴다. 설치 중에는 네트워크를 쓰지 않는다.
+Node.js 22.19 이상과 저장소의 개발 의존성이 필요하다. macOS(arm64)와 Linux(x64)는 같은 설치 묶음을 쓴다. Windows(arm64에서 확인)도 같은 묶음을 쓰며 시험판이다: 런처는 `bin\mitdol.cmd`이고, 아래 예의 셸 명령은 PowerShell이나 cmd에 맞게 바꿔 쓴다. 설치 중에는 네트워크를 쓰지 않는다.
 
 저장소 루트에서 빌드한다. 모델 자료가 준비되어 있으면 `npm run build:offline`을 쓴다.
 

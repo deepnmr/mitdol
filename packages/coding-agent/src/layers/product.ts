@@ -142,8 +142,9 @@ export function writeLauncher(
 				...([...words, ...all].some((word) => /[^\x00-\x7f]/.test(word)) ? ["chcp 65001 >nul"] : []),
 				`set "${prefix}_PRODUCT_LAYER=${batchText(product)}"`,
 				`set "${prefix}_PRODUCT_LAYERS=${batchText(all.join(delimiter))}"`,
-				`${words.map((word) => `"${batchText(word)}"`).join(" ")} %*`,
-				"exit /b %errorlevel%",
+				// One line: `layer link` may write this file anew while cmd is in it, and cmd reads on at the old place.
+				// "call" reads %errorlevel% after the program has ended; without it the line is expanded before.
+				`${words.map((word) => `"${batchText(word)}"`).join(" ")} %* & call exit /b %%errorlevel%%`,
 				"",
 			].join("\r\n")
 		: [
@@ -164,7 +165,14 @@ export function writeLauncher(
 	const path = join(realBinDir, windows ? `${manifest.product.command}.cmd` : manifest.product.command);
 	const existing = lstatSync(path, { throwIfNoEntry: false });
 	if (existing?.isSymbolicLink()) throw new Error("launcher target cannot be a symbolic link");
-	if (existing && (!existing.isFile() || (!force && !readFileSync(path, "utf8").split(/\r?\n/).includes(marker))))
+	if (
+		existing &&
+		(!existing.isFile() ||
+			(!force &&
+				!readFileSync(path, "utf8")
+					.split(windows ? "\r\n" : "\n")
+					.includes(marker)))
+	)
 		throw new Error(`refusing to replace ${path}; remove the file or use --force`);
 	const temporary = join(realBinDir, `.launcher-${randomUUID()}`);
 	try {
