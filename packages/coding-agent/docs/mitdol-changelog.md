@@ -1,5 +1,12 @@
 # 밑돌 변경 기록 · mitdol release notes
 
+## [2026.12.31-1]
+
+- 처음 쓸 때 내려받는 `rg`(ripgrep 14.1.1)와 `fd`(10.3.0)의 판을 고정하고, 묶음마다 적어 둔 SHA-256 과 비교한 뒤에만 풉니다. 다른 파일은 설치하지 않습니다. 고정 묶음이 없는 대상(예: Linux arm64 의 ripgrep)은 시스템 패키지 관리자를 안내합니다.
+- 한 세션에서 내린 프로젝트 신뢰 결정이 열려 있는 다른 세션에도 적용됩니다. 세션은 쉬는 틈에 결정을 받아 자원을 다시 읽고, `/reload` 도 저장된 결정을 따릅니다. `--trust`/`--no-trust` 로 고정한 세션은 움직이지 않습니다.
+
+The `rg` (ripgrep 14.1.1) and `fd` (10.3.0) downloads are pinned and verified against recorded SHA-256 hashes before they are opened; a differing file is not installed, and a target without a pinned archive is pointed to the system package manager. A project-trust decision made in one session now reaches the sessions that are already open: they apply it at their next idle moment and reload their resources, `/reload` follows the stored decision too, and a session fixed with `--trust`/`--no-trust` stays as it is.
+
 ## [2026.12.30-3]
 
 - 윈도우에서 설치 묶음을 설치하고 `mitdol update --from` 을 쓸 수 있습니다(시험판). 런처는 배치 파일 `bin\mitdol.cmd` 이고, 층의 명령을 만드는 `layer link` 도 윈도우에서는 `<명령>.cmd` 를 씁니다. 압축은 윈도우에 들어 있는 `tar.exe` 로 풉니다.

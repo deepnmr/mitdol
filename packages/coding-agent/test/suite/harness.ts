@@ -122,6 +122,9 @@ export interface HarnessOptions {
 	modelsJson?: Record<string, unknown>;
 	/** Session to continue, for example to test a resume. Default: a new in-memory session. */
 	sessionManager?: SessionManager;
+	/** Settings backend of the session, or a factory over the session folder. Default: in-memory with `settings`. */
+	settingsManager?: SettingsManager | ((tempDir: string) => SettingsManager);
+	followProjectTrust?: boolean;
 }
 
 export interface Harness {
@@ -161,7 +164,9 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
 	const extensionRunnerRef: { current?: ExtensionRunner } = {};
 
 	const sessionManager = options.sessionManager ?? SessionManager.inMemory();
-	const settingsManager = SettingsManager.inMemory(options.settings);
+	const settingsManager =
+		(typeof options.settingsManager === "function" ? options.settingsManager(tempDir) : options.settingsManager) ??
+		SettingsManager.inMemory(options.settings);
 
 	const authStorage = AuthStorage.inMemory();
 	if (withConfiguredAuth) {
@@ -246,6 +251,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
 		allowedToolNames: options.allowedToolNames,
 		excludedToolNames: options.excludedToolNames,
 		extensionRunnerRef,
+		followProjectTrust: options.followProjectTrust,
 	});
 
 	const events: AgentSessionEvent[] = [];

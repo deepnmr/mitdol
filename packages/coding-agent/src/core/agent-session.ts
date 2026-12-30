@@ -155,6 +155,7 @@ import {
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
 import { createAllToolDefinitions } from "./tools/index.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
+import { ProjectTrustStore } from "./trust-manager.ts";
 import { addUsageToTotals, combineUsage, createUsageTotals } from "./usage-totals.ts";
 import {
 	findLatestResponse,
@@ -316,6 +317,12 @@ export interface AgentSessionConfig {
 	extensionRunnerRef?: { current?: ExtensionRunner };
 	/** Session start event metadata emitted when extensions bind to this runtime. */
 	sessionStartEvent?: SessionStartEvent;
+	/**
+	 * Follow the stored project-trust decision while the session is open: when another session
+	 * decides for this cwd, apply it here at the next idle moment and reload resources. Off for
+	 * sessions whose trust was fixed by an override.
+	 */
+	followProjectTrust?: boolean;
 }
 
 export interface ExtensionBindings {
@@ -542,6 +549,9 @@ export class AgentSession {
 	private _toolPromptSnippets: Map<string, string> = new Map();
 	private _toolPromptGuidelines: Map<string, string[]> = new Map();
 
+	private _closeTrustWatch?: () => void;
+	private _storedTrustDecision?: boolean;
+
 	private _baseSystemPromptOptions!: NormalizedBuildSystemPromptOptions;
 	/** Prompt options after before_agent_start mutations for the active run. */
 	private _runSystemPromptOptions?: NormalizedBuildSystemPromptOptions;
@@ -571,6 +581,9 @@ export class AgentSession {
 		this._excludedTools = config.excludedToolNames ? createToolNameMatcher(config.excludedToolNames) : undefined;
 		this._baseToolsOverride = config.baseToolsOverride;
 		this._sessionStartEvent = config.sessionStartEvent ?? { type: "session_start", reason: "startup" };
+		if (config.followProjectTrust) {
+			this._followProjectTrust();
+		}
 
 		// Always subscribe to agent events for internal handling
 		// (session persistence, extensions, auto-compaction, retry logic)
@@ -1551,7 +1564,54 @@ export class AgentSession {
 	 * Remove all listeners and disconnect from agent.
 	 * Call this when completely done with the session.
 	 */
+	/** A trust decision of another session reaches this one at its next idle moment. */
+	private _followProjectTrust(): void {
+		const agentDir = this.settingsManager.getAgentDir();
+		if (agentDir === undefined) {
+			return;
+		}
+		const store = new ProjectTrustStore(agentDir);
+		this._closeTrustWatch = store.watch(this._cwd, (decision) => {
+			this._storedTrustDecision = decision;
+			void this._applyStoredTrustWhenIdle();
+		});
+	}
+
+	private _readStoredTrust(): boolean | null {
+		const agentDir = this.settingsManager.getAgentDir();
+		if (agentDir === undefined) {
+			return null;
+		}
+		try {
+			return new ProjectTrustStore(agentDir).get(this._cwd);
+		} catch {
+			return null;
+		}
+	}
+
+	private async _applyStoredTrustWhenIdle(): Promise<void> {
+		while (this._closeTrustWatch && this._storedTrustDecision !== undefined) {
+			if (!this.isIdle) {
+				await this.waitForIdle();
+				continue;
+			}
+			const decision = this._storedTrustDecision;
+			this._storedTrustDecision = undefined;
+			if (decision === this.settingsManager.isProjectTrusted()) {
+				return;
+			}
+			this.settingsManager.setProjectTrusted(decision);
+			try {
+				await this.reload();
+			} catch {
+				// A run that started between the idle check and the reload; the next decision tries again.
+			}
+		}
+	}
+
 	dispose(): void {
+		this._closeTrustWatch?.();
+		this._closeTrustWatch = undefined;
 		try {
 			this.abortRetry();
 			this.abortCompaction();
@@ -4000,6 +4060,12 @@ export class AgentSession {
 		}
 		if (this.isCompacting) {
 			throw new Error("Wait for compaction to finish before reloading.");
+		}
+		if (this._closeTrustWatch) {
+			const stored = this._readStoredTrust();
+			if (stored !== null && stored !== this.settingsManager.isProjectTrusted()) {
+				this.settingsManager.setProjectTrusted(stored);
+			}
 		}
 
 		const oldRunner = this._extensionRunner;

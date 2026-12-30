@@ -106,3 +106,71 @@ describe("ProjectTrustStore", () => {
 		}
 	});
 });
+
+describe("ProjectTrustStore.watch", () => {
+	let tempDir: string;
+	let agentDir: string;
+	let cwd: string;
+
+	beforeEach(() => {
+		tempDir = join(tmpdir(), `trust-watch-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+		agentDir = join(tempDir, "agent");
+		cwd = join(tempDir, "project");
+		mkdirSync(agentDir, { recursive: true });
+		mkdirSync(cwd, { recursive: true });
+	});
+
+	afterEach(() => {
+		rmSync(tempDir, { recursive: true, force: true });
+	});
+
+	async function until(check: () => boolean): Promise<void> {
+		for (let i = 0; i < 200 && !check(); i++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+	}
+
+	it("delivers a decision written by another store once, and later changes too", async () => {
+		const seen: boolean[] = [];
+		const close = new ProjectTrustStore(agentDir).watch(cwd, (decision) => seen.push(decision));
+		try {
+			const other = new ProjectTrustStore(agentDir);
+			other.set(cwd, true);
+			await until(() => seen.length === 1);
+			expect(seen).toEqual([true]);
+
+			other.set(cwd, true);
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			expect(seen).toEqual([true]);
+
+			other.set(cwd, false);
+			await until(() => seen.length === 2);
+			expect(seen).toEqual([true, false]);
+		} finally {
+			close();
+		}
+	});
+
+	it("delivers nothing for a cleared decision or a broken file", async () => {
+		const store = new ProjectTrustStore(agentDir);
+		store.set(cwd, true);
+		const seen: boolean[] = [];
+		const close = store.watch(cwd, (decision) => seen.push(decision));
+		try {
+			store.set(cwd, null);
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			expect(seen).toEqual([]);
+
+			writeFileSync(join(agentDir, "trust.json"), "{ broken");
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			expect(seen).toEqual([]);
+
+			writeFileSync(join(agentDir, "trust.json"), "{}\n");
+			store.set(cwd, false);
+			await until(() => seen.length === 1);
+			expect(seen).toEqual([false]);
+		} finally {
+			close();
+		}
+	});
+});

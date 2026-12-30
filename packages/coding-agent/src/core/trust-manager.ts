@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import lockfile from "proper-lockfile";
@@ -250,5 +250,37 @@ export class ProjectTrustStore {
 			}
 			writeTrustFile(this.trustPath, data);
 		});
+	}
+
+	/**
+	 * Calls back with the stored decision for `cwd` whenever another process changes it, so a decision
+	 * made in one session reaches the sessions that are already open. Only definite decisions are
+	 * delivered, each at most once. Returns a closer; without file watching it watches nothing.
+	 */
+	watch(cwd: string, onDecision: (decision: boolean) => void): () => void {
+		let last: ProjectTrustDecision = this.safeGet(cwd);
+		const look = () => {
+			const decision = this.safeGet(cwd);
+			if (decision === null || decision === last) {
+				return;
+			}
+			last = decision;
+			onDecision(decision);
+		};
+		// Polling by stat: watching the directory misses events on some systems, and one file every
+		// quarter second costs next to nothing.
+		watchFile(this.trustPath, { interval: 250 }, look);
+		return () => {
+			unwatchFile(this.trustPath, look);
+		};
+	}
+
+	private safeGet(cwd: string): ProjectTrustDecision {
+		try {
+			return this.get(cwd);
+		} catch {
+			// A broken trust file decides nothing; the next write is read again.
+			return null;
+		}
 	}
 }

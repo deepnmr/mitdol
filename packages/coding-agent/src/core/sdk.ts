@@ -104,6 +104,8 @@ export interface CreateAgentSessionOptions {
 	settingsManager?: SettingsManager;
 	/** Session start event metadata for extension runtime startup. */
 	sessionStartEvent?: SessionStartEvent;
+	/** Apply project-trust decisions of other sessions while this one is open. */
+	followProjectTrust?: boolean;
 }
 
 /** Result from createAgentSession */
@@ -462,6 +464,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		excludedToolNames,
 		extensionRunnerRef,
 		sessionStartEvent: options.sessionStartEvent,
+		followProjectTrust: options.followProjectTrust,
 	});
 
 	const extensionsResult = resourceLoader.getExtensions();

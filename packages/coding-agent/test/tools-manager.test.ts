@@ -173,3 +173,43 @@ describe("ensureTool", () => {
 		]);
 	});
 });
+
+describe("pinned downloads", () => {
+	it("refuses an archive whose bytes differ from the pinned hash, before it is opened", async () => {
+		delete process.env.PI_OFFLINE;
+		const fetchMock = vi.fn(async () => new Response("not the published archive", { status: 200 }));
+		vi.stubGlobal("fetch", fetchMock);
+		const statuses: ToolStatus[] = [];
+
+		const result = await ensureTool("rg", (status) => statuses.push(status));
+
+		expect(result).toBeUndefined();
+		expect(fetchMock).toHaveBeenCalledWith(
+			"https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz",
+			expect.anything(),
+		);
+		const warning = statuses.find((status) => status.type === "warning");
+		expect(warning?.message).toContain("Checksum mismatch for ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz");
+		expect(warning?.message).toContain("Nothing was installed");
+	});
+
+	it("never downloads a target without a pinned hash", async () => {
+		delete process.env.PI_OFFLINE;
+		vi.mocked(arch).mockReturnValue("arm64");
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
+		const statuses: ToolStatus[] = [];
+
+		const result = await ensureTool("rg", (status) => statuses.push(status));
+
+		expect(result).toBeUndefined();
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(statuses).toEqual([
+			{
+				type: "warning",
+				message:
+					"ripgrep not found. Automatic download is not supported on linux/arm64. Install ripgrep with your system package manager.",
+			},
+		]);
+	});
+});

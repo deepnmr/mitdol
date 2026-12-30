@@ -1,6 +1,7 @@
 import { formatUserAgent } from "@earendil-works/pi-ai";
 import { type SpawnSyncReturns, spawnSync } from "child_process";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
+import { createHash } from "crypto";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "fs";
 import { arch, platform } from "os";
 import { join } from "path";
 import { Readable, Transform } from "stream";
@@ -26,6 +27,10 @@ interface ToolConfig {
 	systemBinaryNames?: string[]; // Alternative system command names to try before downloading
 	tagPrefix: string; // Prefix for tags (e.g., "v" for v1.0.0, "" for 1.0.0)
 	getAssetName: (version: string, target: string) => string;
+	// The one release that is installed, and the SHA-256 of each of its archives. A download whose
+	// hash differs is discarded unopened; an archive without a pinned hash is never downloaded.
+	version: string;
+	checksums: Record<string, string>;
 }
 
 // Map Node's platform/arch to the release target suffix shared by fd and ripgrep.
@@ -48,6 +53,17 @@ const TOOLS: Record<string, ToolConfig> = {
 		systemBinaryNames: ["fd", "fdfind"],
 		tagPrefix: "v",
 		getAssetName: (version, target) => `fd-v${version}-${target}`,
+		version: "10.3.0",
+		checksums: {
+			"fd-v10.3.0-aarch64-apple-darwin.tar.gz": "0570263812089120bc2a5d84f9e65cd0c25e4a4d724c80075c357239c74ae904",
+			"fd-v10.3.0-x86_64-apple-darwin.tar.gz": "50d30f13fe3d5914b14c4fff5abcbd4d0cdab4b855970a6956f4f006c17117a3",
+			"fd-v10.3.0-aarch64-unknown-linux-musl.tar.gz":
+				"996b9b1366433b211cb3bbedba91c9dbce2431842144d925428ead0adf32020b",
+			"fd-v10.3.0-x86_64-unknown-linux-musl.tar.gz":
+				"2b6bfaae8c48f12050813c2ffe1884c61ea26e750d803df9c9114550a314cd14",
+			"fd-v10.3.0-aarch64-pc-windows-msvc.zip": "bf9b1e31bcac71c1e95d49c56f0d872f525b95d03854e94b1d4dd6786f825cc5",
+			"fd-v10.3.0-x86_64-pc-windows-msvc.zip": "318aa2a6fa664325933e81fda60d523fff29444129e91ebf0726b5b3bcd8b059",
+		},
 	},
 	rg: {
 		name: "ripgrep",
@@ -55,6 +71,19 @@ const TOOLS: Record<string, ToolConfig> = {
 		binaryName: "rg",
 		tagPrefix: "",
 		getAssetName: (version, target) => `ripgrep-${version}-${target}`,
+		version: "14.1.1",
+		// 14.1.1 publishes no aarch64 archives for linux-musl or windows-msvc; those targets stay
+		// on the system package manager.
+		checksums: {
+			"ripgrep-14.1.1-aarch64-apple-darwin.tar.gz":
+				"24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be",
+			"ripgrep-14.1.1-x86_64-apple-darwin.tar.gz":
+				"fc87e78f7cb3fea12d69072e7ef3b21509754717b746368fd40d88963630e2b3",
+			"ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz":
+				"4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e",
+			"ripgrep-14.1.1-x86_64-pc-windows-msvc.zip":
+				"d0f534024c42afd6cb4d38907c25cd2b249b79bbe6cc1dbee8e3e37c2b6e25a1",
+		},
 	},
 };
 
@@ -282,10 +311,12 @@ async function downloadTool(tool: "fd" | "rg"): Promise<string> {
 		throw new Error(`Unsupported platform: ${plat}/${architecture}`);
 	}
 
-	// fd is pinned on darwin/x64, so skip the version lookup there.
-	const version =
-		tool === "fd" && plat === "darwin" && architecture === "x64" ? "10.3.0" : await getLatestVersion(config.repo);
+	const version = config.version;
 	const assetName = config.getAssetName(version, target);
+	const expected = config.checksums[assetName];
+	if (!expected) {
+		throw new Error(`No pinned checksum for ${assetName}; install ${config.name} with your system package manager.`);
+	}
 
 	const toolsDir = getBinDir();
 	mkdirSync(toolsDir, { recursive: true });
@@ -295,8 +326,15 @@ async function downloadTool(tool: "fd" | "rg"): Promise<string> {
 	const binaryExt = plat === "win32" ? ".exe" : "";
 	const binaryPath = join(toolsDir, config.binaryName + binaryExt);
 
-	// Download
+	// Download, and open the archive only when it is byte for byte the published release.
 	await downloadFile(downloadUrl, archivePath);
+	const received = createHash("sha256").update(readFileSync(archivePath)).digest("hex");
+	if (received !== expected) {
+		rmSync(archivePath, { force: true });
+		throw new Error(
+			`Checksum mismatch for ${assetName}: expected ${expected}, got ${received}. Nothing was installed.`,
+		);
+	}
 
 	// Extract into a unique temp directory. fd and rg downloads can run concurrently
 	// during startup, so sharing a fixed directory causes races.
@@ -387,8 +425,9 @@ export async function ensureTool(
 		return undefined;
 	}
 
-	// Prebuilt downloads only exist for the targets mapped in getReleaseTarget.
-	if (!getReleaseTarget(platform(), arch())) {
+	// Prebuilt downloads only exist for the targets mapped in getReleaseTarget whose archive hash is pinned.
+	const target = getReleaseTarget(platform(), arch());
+	if (!target || !config.checksums[config.getAssetName(config.version, target)]) {
 		onStatus?.({
 			type: "warning",
 			message: `${config.name} not found. Automatic download is not supported on ${platform()}/${arch()}. Install ${config.name} with your system package manager.`,

@@ -492,6 +492,12 @@ export class SettingsManager {
 		return this.projectTrusted;
 	}
 
+	/** The agent directory these settings were loaded from, or undefined for an in-memory backend. */
+	getAgentDir(): string | undefined {
+		const path = this.settingsPaths.global;
+		return path === undefined ? undefined : dirname(path);
+	}
+
 	setProjectTrusted(trusted: boolean): void {
 		if (this.projectTrusted === trusted) {
 			return;
