@@ -108,7 +108,7 @@ async function* createEarlyEofEvents(): AsyncIterable<ResponseStreamEvent> {
 	} as ResponseStreamEvent;
 }
 
-async function* createCompletedEvents(): AsyncIterable<ResponseStreamEvent> {
+async function* createCompletedEvents(cacheWrites: object = { cache_write_tokens: 3 }): AsyncIterable<ResponseStreamEvent> {
 	yield {
 		type: "response.completed",
 		sequence_number: 0,
@@ -119,7 +119,7 @@ async function* createCompletedEvents(): AsyncIterable<ResponseStreamEvent> {
 				input_tokens: 20,
 				output_tokens: 7,
 				total_tokens: 27,
-				input_tokens_details: { cached_tokens: 2, cache_write_tokens: 3 },
+				input_tokens_details: { cached_tokens: 2, ...cacheWrites },
 			},
 		},
 	} as unknown as ResponseStreamEvent;
@@ -391,6 +391,20 @@ describe("OpenAI Responses terminal event handling", () => {
 			cacheWrite: 3,
 			totalTokens: 27,
 		});
+	});
+
+	it("counts a gateway's cache_creation_tokens as cache writes", async () => {
+		const model = createModel();
+		const output = createOutput(model);
+
+		await processResponsesStream(
+			createCompletedEvents({ cache_creation_tokens: 3 }),
+			output,
+			new AssistantMessageEventStream(),
+			model,
+		);
+
+		expect(output.usage).toMatchObject({ input: 15, cacheRead: 2, cacheWrite: 3 });
 	});
 
 	it("finalizes incomplete terminal events as length stops", async () => {

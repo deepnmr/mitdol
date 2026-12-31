@@ -14,7 +14,11 @@ const mockState = vi.hoisted(() => ({
 				usage?: {
 					prompt_tokens: number;
 					completion_tokens: number;
-					prompt_tokens_details: { cached_tokens: number; cache_write_tokens?: number };
+					prompt_tokens_details: {
+						cached_tokens: number;
+						cache_write_tokens?: number;
+						cache_creation_tokens?: number;
+					};
 					completion_tokens_details?: { reasoning_tokens: number };
 					reasoning_tokens?: number;
 				};
@@ -1610,7 +1614,11 @@ describe("openai-completions tool_choice", () => {
 		expect(response.usage.totalTokens).toBe(43);
 	});
 
-	it("preserves prompt_tokens_details cache read/write fields from chunk usage", async () => {
+	it.each([
+		["cache_write_tokens", { cache_write_tokens: 30 }],
+		["a gateway's cache_creation_tokens", { cache_creation_tokens: 30 }],
+		["cache_write_tokens before cache_creation_tokens", { cache_write_tokens: 30, cache_creation_tokens: 7 }],
+	])("counts cache reads and writes from chunk usage: %s", async (_name, writes) => {
 		mockState.chunks = [
 			{
 				id: "chatcmpl-cache-write",
@@ -1622,7 +1630,7 @@ describe("openai-completions tool_choice", () => {
 				usage: {
 					prompt_tokens: 100,
 					completion_tokens: 5,
-					prompt_tokens_details: { cached_tokens: 50, cache_write_tokens: 30 },
+					prompt_tokens_details: { cached_tokens: 50, ...writes },
 					completion_tokens_details: { reasoning_tokens: 0 },
 				},
 			},
