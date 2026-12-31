@@ -58,9 +58,10 @@ const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
 	// OpenAI 429 `slow_down` (Codex) and Alibaba Qwen throttle wording (#12240, #2952).
 	"rate increased too quickly",
 	// Status codes must not be part of a longer word or number, e.g. a request id or byte count (#11057).
-	// 520, 524 and 525 are Cloudflare's: an unknown error, a timeout, and a failed TLS
-	// handshake between Cloudflare and the provider's origin, usually while it restarts.
-	"(?<![a-z0-9])(?:429|500|502|503|504|520|524|525)(?![a-z0-9])",
+	// 520, 522, 524 and 525 are Cloudflare's: an unknown error, a connection and a response
+	// timeout, and a failed TLS handshake between Cloudflare and the provider's origin, usually
+	// while it restarts.
+	"(?<![a-z0-9])(?:429|500|502|503|504|520|522|524|525)(?![a-z0-9])",
 	// Also matches "The service is temporarily unavailable" (#10965).
 	"service.?(?:is.?)?(?:temporarily.?)?unavailable",
 	// Gateway wording such as "The provider is temporarily unavailable. Retry shortly." (#12227).
