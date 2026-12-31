@@ -228,6 +228,33 @@ describe("Anthropic mid-conversation effort", () => {
 		expect(betaHeader).toContain("thinking-binding-controls-2026-08-01");
 	});
 
+	it("adds the betas its body needs to a configured anthropic-beta header", async () => {
+		async function sentBetas(header: string | null, options: AnthropicOptions = {}): Promise<unknown> {
+			let betas: unknown = "not sent";
+			const fetchImpl: typeof fetch = async (input, init) => {
+				betas = new Request(input, init).headers.get("anthropic-beta");
+				return new Response("{}", { status: 400 });
+			};
+			await stream(managedModel(), normalizeContext({ messages: [user("one", 1)] }), {
+				apiKey: "test-key",
+				cacheRetention: "none",
+				fetch: fetchImpl,
+				headers: { "Anthropic-Beta": header },
+				...options,
+			}).result();
+			return betas;
+		}
+		const effortBetas = "mid-conversation-output-config-2026-07-01,thinking-binding-controls-2026-08-01";
+
+		expect(await sentBetas("my-beta, other-beta")).toBe(`my-beta,other-beta,${effortBetas}`);
+		expect(await sentBetas(`${effortBetas},my-beta`)).toBe(`${effortBetas},my-beta`);
+		expect(await sentBetas("my-beta", { apiKey: "sk-ant-oat01-token" })).toBe(
+			`my-beta,claude-code-20250219,oauth-2025-04-20,${effortBetas}`,
+		);
+		// Null still sends none at all.
+		expect(await sentBetas(null)).toBeNull();
+	});
+
 	it("generates exact model and transport gates", () => {
 		const direct = getModel("anthropic", "claude-fable-5-1");
 		const openRouter = getModel("openrouter", "anthropic/claude-fable-5.1");

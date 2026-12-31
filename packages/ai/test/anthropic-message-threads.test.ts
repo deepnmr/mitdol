@@ -474,17 +474,25 @@ describe("Anthropic message threads", () => {
 		]);
 	});
 
-	it.each<[string, string | null]>([
-		["without the threads beta", "fine-grained-tool-streaming-2025-05-14"],
-		["set to null", null],
-	])("fails once, then turns threads off, with an explicit anthropic-beta header %s", async (_name, header) => {
+	it("adds the threads beta to an explicit anthropic-beta header", async () => {
+		const h = harness();
+		const options: AnthropicOptions = { headers: { "anthropic-beta": "fine-grained-tool-streaming-2025-05-14" } };
+		const messages = [user("first")];
+		await say(h, messages, { options });
+		messages.push(user("second"));
+		await say(h, messages, { options });
+		expect(h.requests.map((request) => threadOf(request)?.type)).toEqual(["create", "continue"]);
+		expect(h.requests[0].betas).toEqual(["fine-grained-tool-streaming-2025-05-14", THREADS_BETA]);
+	});
+
+	it("fails once, then turns threads off, with an anthropic-beta header set to null", async () => {
 		const h = harness();
 		const respond: Responder = (request) =>
 			request.body.thread && !request.betas.includes(THREADS_BETA)
 				? errorResponse(400, "thread: Extra inputs are not permitted")
 				: reply(request, { id: `msg_${h.requests.length}` });
 		h.queue.push(respond, respond, respond);
-		const options: AnthropicOptions = { headers: { "anthropic-beta": header } };
+		const options: AnthropicOptions = { headers: { "anthropic-beta": null } };
 		const messages = [user("first")];
 		const result = await say(h, messages, { options });
 		expect(result.stopReason).toBe("stop");

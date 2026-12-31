@@ -415,7 +415,7 @@ async function sendThreadRequest(
 		const startNewThread = errorCode !== undefined && NEW_THREAD_ERRORS.has(errorCode);
 		// The endpoint can't use threads: it can't thread this request, or it doesn't know the
 		// `thread` field and rejects it without a code ("thread: Extra inputs are not permitted"),
-		// e.g. with an `anthropic-beta` header that lacks the threads beta.
+		// e.g. with an `anthropic-beta` header set to null, which leaves out the threads beta.
 		const threadsUnsupported =
 			errorCode === "thread_unsupported_request" ||
 			(errorCode === undefined && error.status === 400 && error.message.includes("thread"));
@@ -1292,6 +1292,8 @@ function createClient(
 
 interface BetaFeatureFlags {
 	isOAuthToken: boolean;
+	/** The messages hold effort markers, and thinking blocks are bound to their prefix. */
+	effortMessages: boolean;
 	/** Tool changes are sent as native `tool_addition` / `tool_removal` blocks. */
 	nativeToolChanges: boolean;
 	/** The session uses message threads. */
@@ -1302,7 +1304,7 @@ function getBetaFeatures(
 	model: Model<"anthropic-messages">,
 	context: TranscriptContext,
 	options: AnthropicOptions | undefined,
-	{ isOAuthToken, nativeToolChanges, messageThreads }: BetaFeatureFlags,
+	{ isOAuthToken, effortMessages, nativeToolChanges, messageThreads }: BetaFeatureFlags,
 ): NonNullable<MessageCreateParamsStreaming["betas"]> {
 	let configuredFeatures: string | null | undefined;
 	for (const headers of [model.headers, options?.headers]) {
@@ -1311,35 +1313,37 @@ function getBetaFeatures(
 		}
 	}
 	if (configuredFeatures === null) return [];
+	// Without these the API rejects the token or a part of the request body.
+	const required: NonNullable<MessageCreateParamsStreaming["betas"]> = [];
+	if (isOAuthToken) required.push("claude-code-20250219", "oauth-2025-04-20");
+	if (shouldUseServerSideFallbackBeta(model)) required.push(SERVER_SIDE_FALLBACK_BETA);
+	if (effortMessages) required.push(MID_CONVERSATION_OUTPUT_CONFIG_BETA, THINKING_BINDING_CONTROLS_BETA);
+	if (nativeToolChanges) required.push(INLINE_TOOLS_BETA);
+	if (messageThreads) required.push(MESSAGE_THREADS_BETA);
+	// A configured header chooses the optional features.
 	if (configuredFeatures !== undefined) {
-		return [
-			...new Set(
-				configuredFeatures
-					.split(",")
-					.map((feature) => feature.trim())
-					.filter((feature) => feature.length > 0),
-			),
-		];
+		const configured = configuredFeatures
+			.split(",")
+			.map((feature) => feature.trim())
+			.filter((feature) => feature.length > 0);
+		return [...new Set([...configured, ...required])];
 	}
 
-	const features: NonNullable<MessageCreateParamsStreaming["betas"]> = [];
-	if (isOAuthToken) features.push("claude-code-20250219", "oauth-2025-04-20");
-	if (shouldUseFineGrainedToolStreamingBeta(model, context)) features.push(FINE_GRAINED_TOOL_STREAMING_BETA);
+	const optional: NonNullable<MessageCreateParamsStreaming["betas"]> = [];
+	if (shouldUseFineGrainedToolStreamingBeta(model, context)) optional.push(FINE_GRAINED_TOOL_STREAMING_BETA);
 	if (
 		model.reasoning &&
 		options?.thinkingEnabled === true &&
 		(options.interleavedThinking ?? true) &&
 		model.compat?.forceAdaptiveThinking !== true
 	) {
-		features.push(INTERLEAVED_THINKING_BETA);
+		optional.push(INTERLEAVED_THINKING_BETA);
 	}
-	if (shouldUseServerSideFallbackBeta(model)) features.push(SERVER_SIDE_FALLBACK_BETA);
+	// Also sent while thinking is off, so the header stays the same when it is turned on.
 	if (model.compat?.supportsMidConvoEffort === true) {
-		features.push(MID_CONVERSATION_OUTPUT_CONFIG_BETA, THINKING_BINDING_CONTROLS_BETA);
+		optional.push(MID_CONVERSATION_OUTPUT_CONFIG_BETA, THINKING_BINDING_CONTROLS_BETA);
 	}
-	if (nativeToolChanges) features.push(INLINE_TOOLS_BETA);
-	if (messageThreads) features.push(MESSAGE_THREADS_BETA);
-	return [...new Set(features)];
+	return [...new Set([...required, ...optional])];
 }
 
 interface BuildParamsFlags {
@@ -1409,6 +1413,7 @@ function buildParams(
 	const activeEffort = options?.effort ?? "high";
 	const betaFeatures = getBetaFeatures(model, context, options, {
 		isOAuthToken,
+		effortMessages,
 		nativeToolChanges,
 		messageThreads: flags.messageThreads,
 	});
