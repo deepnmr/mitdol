@@ -19,6 +19,7 @@ import { OutputAccumulator, type OutputSnapshot } from "./output-accumulator.ts"
 import { BASH_UPDATE_THROTTLE_MS, createShellRenderers } from "./renderers/bash.ts";
 import { type TypeBoxAgentTool, wrapToolDefinition } from "./tool-definition-wrapper.ts";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, type TruncationResult } from "./truncate.ts";
+import { redirectNulToDevNull } from "./windows-nul.ts";
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 /** Output limit of `structuredContent.output`, which programmatic callers such as codemode scripts receive. */
@@ -218,10 +219,12 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
  * standard local shell behavior while wrapping or rewriting commands.
  */
 export function createLocalBashOperations(options?: { shellPath?: string }): BashOperations {
-	return createLocalShellOperations(
+	const operations = createLocalShellOperations(
 		"bash",
 		cacheShellConfig(() => getShellConfig(options?.shellPath)),
 	);
+	if (process.platform !== "win32") return operations;
+	return { exec: (command, cwd, execOptions) => operations.exec(redirectNulToDevNull(command), cwd, execOptions) };
 }
 
 export interface BashSpawnContext {
