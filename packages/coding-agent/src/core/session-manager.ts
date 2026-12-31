@@ -36,6 +36,7 @@ import { APP_NAME, getAgentDir as getDefaultAgentDir, getSessionsDir } from "../
 import { narrowSessionFile, narrowSessionFolder, sessionFileRefusal } from "../layers/auth-permissions.ts";
 import { redactValue } from "../layers/secrets.ts";
 import { normalizePath, pathsEqual, resolvePath } from "../utils/paths.ts";
+import { replaceFile } from "../utils/replace-file.ts";
 import {
 	type BashExecutionMessage,
 	type CustomMessage,
@@ -1177,15 +1178,13 @@ export class SessionManager {
 	private _rewriteFile(): void {
 		if (!this.persist || !this.sessionFile) return;
 		ensureSessionDir(dirname(this.sessionFile));
-		const flag = constants.O_TRUNC | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW;
-		const fd = openSync(this._writePath(this.sessionFile), flag, 0o600);
-		try {
-			for (const entry of this.fileEntries) {
-				writeFileSync(fd, `${JSON.stringify(redactValue(entry))}\n`);
-			}
-		} finally {
-			closeSync(fd);
-		}
+		const entries = this.fileEntries;
+		const lines: Iterable<string> = {
+			*[Symbol.iterator]() {
+				for (const entry of entries) yield `${JSON.stringify(redactValue(entry))}\n`;
+			},
+		};
+		replaceFile(this._writePath(this.sessionFile), lines, { mode: 0o600 });
 	}
 
 	isPersisted(): boolean {
