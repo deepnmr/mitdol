@@ -11,6 +11,7 @@ import { normalizePath, resolvePath } from "../utils/paths.ts";
 import { replaceLinkedFile } from "../utils/replace-file.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
+import { removeMalformedResourceLists } from "./settings-resource-lists.ts";
 import type {
 	CacheWarmingMode,
 	CompactionModelOverride,
@@ -345,6 +346,12 @@ export class SettingsManager {
 		if (projectLoad.error) {
 			initialErrors.push(toSettingsError("project", projectLoad.error, settingsPaths.project));
 		}
+		for (const problem of globalLoad.problems) {
+			initialErrors.push(toSettingsError("global", problem, settingsPaths.global));
+		}
+		for (const problem of projectLoad.problems) {
+			initialErrors.push(toSettingsError("project", problem, settingsPaths.project));
+		}
 
 		return new SettingsManager(
 			storage,
@@ -388,15 +395,17 @@ export class SettingsManager {
 		return SettingsManager.migrateSettings(settings as Record<string, unknown>);
 	}
 
+	/** Loads one scope. `error` means nothing could be read; `problems` name single settings that are ignored. */
 	private static tryLoadFromStorage(
 		storage: SettingsStorage,
 		scope: SettingsScope,
 		projectTrusted = true,
-	): { settings: Settings; error: Error | null } {
+	): { settings: Settings; error: Error | null; problems: Error[] } {
 		try {
-			return { settings: SettingsManager.loadFromStorage(storage, scope, projectTrusted), error: null };
+			const settings = SettingsManager.loadFromStorage(storage, scope, projectTrusted);
+			return { settings, error: null, problems: removeMalformedResourceLists(settings) };
 		} catch (error) {
-			return { settings: {}, error: error as Error };
+			return { settings: {}, error: error as Error, problems: [] };
 		}
 	}
 
@@ -428,12 +437,12 @@ export class SettingsManager {
 		}
 		delete settings.showCacheMissNotices;
 
-		// Migrate old skills object format to new array format
+		// Migrate old skills object format to new array format. Any other object is reported when settings are loaded.
 		if (
 			"skills" in settings &&
 			typeof settings.skills === "object" &&
 			settings.skills !== null &&
-			!Array.isArray(settings.skills)
+			("enableSkillCommands" in settings.skills || "customDirectories" in settings.skills)
 		) {
 			const skillsSettings = settings.skills as {
 				enableSkillCommands?: boolean;
@@ -521,6 +530,7 @@ export class SettingsManager {
 		if (projectLoad.error) {
 			this.recordError("project", projectLoad.error);
 		}
+		for (const problem of projectLoad.problems) this.recordError("project", problem);
 		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
 	}
 
@@ -534,6 +544,7 @@ export class SettingsManager {
 			this.globalSettingsLoadError = globalLoad.error;
 			this.recordError("global", globalLoad.error);
 		}
+		for (const problem of globalLoad.problems) this.recordError("global", problem);
 
 		this.modifiedFields.clear();
 		this.modifiedNestedFields.clear();
@@ -548,6 +559,7 @@ export class SettingsManager {
 			this.projectSettingsLoadError = projectLoad.error;
 			this.recordError("project", projectLoad.error);
 		}
+		for (const problem of projectLoad.problems) this.recordError("project", problem);
 
 		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
 	}
