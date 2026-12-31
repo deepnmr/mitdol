@@ -1,6 +1,6 @@
 # 밑돌 변경 기록 · mitdol release notes
 
-## [2027.1.1-1]
+## [2027.1.1-2]
 
 senpi(github.com/code-yeongyu/senpi cb0b6f3f)와 처음으로 전수 대조해 결함 19건을 고쳤습니다. pi 와의 공통 조상은 pi v1.0.0 입니다.
 
