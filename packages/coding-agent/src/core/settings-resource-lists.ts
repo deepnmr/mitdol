@@ -27,7 +27,9 @@ export function removeMalformedResourceLists(settings: Settings): Error[] {
 			found = `a list whose entry ${wrong + 1} is no string`;
 		}
 		delete settings[name];
-		problems.push(new Error(`"${name}" must be a list${onlyStrings ? " of strings" : ""}, not ${found}; it is ignored`));
+		problems.push(
+			new Error(`"${name}" must be a list${onlyStrings ? " of strings" : ""}, not ${found}; it is ignored`),
+		);
 	}
 	return problems;
 }

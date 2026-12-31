@@ -24,7 +24,10 @@ const FILES = [
 		name: "credentials",
 		file: "store.json",
 		save: (agentDir: string) =>
-			new FileAuthStorageBackend(join(agentDir, "store.json")).withLock(() => ({ result: undefined, next: '{"a":1}' })),
+			new FileAuthStorageBackend(join(agentDir, "store.json")).withLock(() => ({
+				result: undefined,
+				next: '{"a":1}',
+			})),
 	},
 	{
 		name: "credentials, asynchronously",

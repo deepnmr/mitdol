@@ -774,9 +774,7 @@ export async function generateSummaryWithUsage(
 	}
 
 	// The conversation goes in as text wrapped in tags so the model doesn't try to continue it
-	const previousSummaryText = previousSummary
-		? `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`
-		: "";
+	const previousSummaryText = previousSummary ? `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n` : "";
 	const response = await completeFittedSummarization(
 		currentMessages,
 		(conversationText) =>
@@ -1003,14 +1001,8 @@ export async function compact(
 	callbacks?: RetryCallbacks,
 	sessionId?: string,
 ): Promise<CompactionResult> {
-	const {
-		firstKeptEntryId,
-		messagesToSummarize,
-		turnPrefixMessages,
-		isSplitTurn,
-		tokensBefore,
-		fileOps,
-	} = preparation;
+	const { firstKeptEntryId, messagesToSummarize, turnPrefixMessages, isSplitTurn, tokensBefore, fileOps } =
+		preparation;
 	const previous = splitUserLanguageNote(preparation.previousSummary ?? "");
 	const previousSummary = previous.summary || undefined;
 

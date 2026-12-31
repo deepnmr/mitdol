@@ -4173,8 +4173,7 @@ export class AgentSession {
 		const wait = this._serverWaits.get(message);
 		if (!wait || wait.requestedMs <= MAX_SERVER_WAIT_WITH_FALLBACK_MS) return false;
 		return (
-			wait.requestedMs > MAX_SERVER_WAIT_MS ||
-			getModelFallback(this.sessionManager)?.canRecover(message) === true
+			wait.requestedMs > MAX_SERVER_WAIT_MS || getModelFallback(this.sessionManager)?.canRecover(message) === true
 		);
 	}
 

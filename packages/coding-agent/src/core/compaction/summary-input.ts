@@ -144,7 +144,8 @@ function cutPart(part: SummaryPart, targetTokens: number): SummaryPart {
 		const head = sliceHead(text, keep);
 		const cut = `${head}\n\n[... ${text.length - head.length + alreadyCut} more characters truncated]`;
 		const tokens = textTokens(cut);
-		if (tokens <= targetTokens || keep === MIN_CUT_CHARS) return tokens < part.tokens ? { ...part, text: cut, tokens } : part;
+		if (tokens <= targetTokens || keep === MIN_CUT_CHARS)
+			return tokens < part.tokens ? { ...part, text: cut, tokens } : part;
 		keep = Math.floor(keep * 0.8);
 	}
 }

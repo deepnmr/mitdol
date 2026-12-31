@@ -108,7 +108,9 @@ async function* createEarlyEofEvents(): AsyncIterable<ResponseStreamEvent> {
 	} as ResponseStreamEvent;
 }
 
-async function* createCompletedEvents(cacheWrites: object = { cache_write_tokens: 3 }): AsyncIterable<ResponseStreamEvent> {
+async function* createCompletedEvents(
+	cacheWrites: object = { cache_write_tokens: 3 },
+): AsyncIterable<ResponseStreamEvent> {
 	yield {
 		type: "response.completed",
 		sequence_number: 0,

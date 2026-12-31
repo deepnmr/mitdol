@@ -67,7 +67,10 @@ function requestLine(text: string): string | undefined {
 		.replace(/<([A-Za-z][\w-]*)\b[^<>]*>[\s\S]*?<\/\1>/g, " ")
 		.replace(/`[^`\n]*`|\bhttps?:\/\/\S+/g, " ")
 		.split("\n")
-		.filter((line) => /\p{L}/u.test(line) && !/^\s*(?:>|at\s|\[|\d{4}-\d{2}-\d{2}|[\w$.]*(?:Error|Exception)\b)/.test(line));
+		.filter(
+			(line) =>
+				/\p{L}/u.test(line) && !/^\s*(?:>|at\s|\[|\d{4}-\d{2}-\d{2}|[\w$.]*(?:Error|Exception)\b)/.test(line),
+		);
 	return lines.find((line) => (line.match(/\p{L}[^\s]*/gu)?.length ?? 0) >= 2) ?? (lines.join(" ") || undefined);
 }
 

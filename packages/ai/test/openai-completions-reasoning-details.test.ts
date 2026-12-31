@@ -186,9 +186,7 @@ describe("openai-completions reasoning_details streaming", () => {
 		await runOpenAICompletionsStream([assistantMessage]);
 
 		const payload = getAssistantPayload(mockState.payloads[1]);
-		expect(payload?.reasoning_details).toEqual(
-			withoutStreamIndex(expectedReasoningDetails),
-		);
+		expect(payload?.reasoning_details).toEqual(withoutStreamIndex(expectedReasoningDetails));
 		expect(payload?.reasoning).toBeUndefined();
 	});
 

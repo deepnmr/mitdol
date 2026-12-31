@@ -38,7 +38,7 @@ function toolStep(id: string, output: string): AgentMessage[] {
 	];
 }
 
-function fit(messages: AgentMessage[], contextWindow: number): string {
+function fitted(messages: AgentMessage[], contextWindow: number): string {
 	return formatSummaryInput(fitSummaryInput(createSummaryInput(messages), contextWindow, ""));
 }
 
@@ -48,8 +48,8 @@ describe("summary input", () => {
 		const expected =
 			'[User]: ask\n\n[Assistant tool calls]: read(path="a.ts")\n\n[Tool result]: output\n\n[Assistant]: done';
 
-		expect(fit(messages, 100_000)).toBe(expected);
-		expect(fit(messages, 0)).toBe(expected);
+		expect(fitted(messages, 100_000)).toBe(expected);
+		expect(fitted(messages, 0)).toBe(expected);
 	});
 
 	it("leaves out the oldest tool steps first, each call together with its result", () => {
@@ -61,7 +61,7 @@ describe("summary input", () => {
 		];
 
 		// 60 % of the window: 600 tokens, one step of about 480 fits.
-		const text = fit(messages, 1000);
+		const text = fitted(messages, 1000);
 
 		expect(text).not.toContain("old.ts");
 		expect(text).not.toContain("xxx");
@@ -81,7 +81,7 @@ describe("summary input", () => {
 			...toolStep("newer", "y".repeat(1900)),
 		];
 
-		const text = fit(messages, 1000);
+		const text = fitted(messages, 1000);
 
 		expect(text).not.toContain("first");
 		expect(text).toContain("last request");
@@ -104,7 +104,7 @@ describe("summary input", () => {
 	});
 
 	it("measures Korean text by its tokens", () => {
-		const text = fit([user("가".repeat(20_000))], 10_000);
+		const text = fitted([user("가".repeat(20_000))], 10_000);
 		expect(estimateTextTokens(text)).toBeLessThan(7000);
 	});
 
@@ -215,16 +215,7 @@ describe("summary requests", () => {
 			settings: { enabled: true, reserveTokens: 2000, keepRecentTokens: 20 },
 		};
 
-		const result = await compact(
-			preparation,
-			model,
-			"key",
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			streamFn,
-		);
+		const result = await compact(preparation, model, "key", undefined, undefined, undefined, undefined, streamFn);
 
 		expect(result.summary).toContain("prefix");
 		expect(prompts).toHaveLength(2);

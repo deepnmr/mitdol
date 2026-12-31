@@ -246,9 +246,7 @@ describe("provider retry classification", () => {
 			),
 		).toBe(true);
 		expect(
-			isRetryableAssistantError(
-				fauxAssistantMessage("", { stopReason: "error", errorMessage: "error code: 522" }),
-			),
+			isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage: "error code: 522" })),
 		).toBe(true);
 		expect(
 			isRetryableAssistantError(

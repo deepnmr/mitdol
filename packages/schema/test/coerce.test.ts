@@ -81,7 +81,10 @@ describe("JSON text of arrays and objects", () => {
 			$defs: {
 				tree: {
 					type: "object",
-					properties: { children: { type: "array", items: { $ref: "#/$defs/tree" } }, loop: { $ref: "#/$defs/loop" } },
+					properties: {
+						children: { type: "array", items: { $ref: "#/$defs/tree" } },
+						loop: { $ref: "#/$defs/loop" },
+					},
 				},
 				loop: { $ref: "#/$defs/loop" },
 			},
