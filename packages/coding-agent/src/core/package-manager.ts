@@ -54,6 +54,7 @@ import { stripBom } from "../utils/text.ts";
 import { isStdoutTakenOver } from "./output-guard.ts";
 import { type PiManifest, readPiManifest } from "./pi-manifest.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
+import { enterLinkedDir } from "./skills.ts";
 import { BUILTIN_PATH_PREFIX, getResourcePathKey } from "./source-info.ts";
 
 const NETWORK_TIMEOUT_MS = 10000;
@@ -442,6 +443,7 @@ function collectSkillEntries(
 	mode: SkillDiscoveryMode,
 	ignoreMatcher?: IgnoreMatcher,
 	rootDir?: string,
+	entered: readonly string[] = [],
 ): string[] {
 	const entries: string[] = [];
 	if (!existsSync(dir)) return entries;
@@ -493,11 +495,13 @@ function collectSkillEntries(
 				}
 			}
 
+			// As in skills.ts: ignore rules don't hide a link, and don't reach into the folder it leads to.
+			const isLink = entry.isSymbolicLink();
 			const relPath = toPosixPath(relative(root, fullPath));
 			const shouldIncludeMarkdownFile =
 				isFile &&
 				entry.name.endsWith(".md") &&
-				!ig.ignores(relPath) &&
+				(isLink || !ig.ignores(relPath)) &&
 				((mode === "pi" && dir === root) || (mode === "agents" && dir !== root));
 			if (shouldIncludeMarkdownFile) {
 				entries.push(fullPath);
@@ -505,9 +509,11 @@ function collectSkillEntries(
 			}
 
 			if (!isDir) continue;
-			if (ig.ignores(`${relPath}/`)) continue;
+			if (!isLink && ig.ignores(`${relPath}/`)) continue;
+			const nowEntered = isLink ? enterLinkedDir(dir, fullPath, entered) : entered;
+			if (!nowEntered) continue;
 
-			entries.push(...collectSkillEntries(fullPath, mode, ig, root));
+			entries.push(...collectSkillEntries(fullPath, mode, isLink ? ignore() : ig, root, nowEntered));
 		}
 	} catch {
 		// Ignore errors

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "fs";
 import ignore from "ignore";
 import { basename, dirname, join, relative, resolve, sep } from "path";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
@@ -170,12 +170,22 @@ export function loadSkillsFromDir(options: LoadSkillsFromDirOptions): LoadSkills
 	return loadSkillsFromDirInternal(dir, source, true);
 }
 
+/**
+ * The real folders entered through links once the link `target` in `dir` is followed, or undefined when following it
+ * would come back to a folder on the way there.
+ */
+export function enterLinkedDir(dir: string, target: string, entered: readonly string[]): string[] | undefined {
+	const real = realpathSync(target);
+	return entered.includes(real) || isPathWithin(real, realpathSync(dir)) ? undefined : [...entered, real];
+}
+
 function loadSkillsFromDirInternal(
 	dir: string,
 	source: string,
 	includeRootFiles: boolean,
 	ignoreMatcher?: IgnoreMatcher,
 	rootDir?: string,
+	entered: readonly string[] = [],
 ): LoadSkillsResult {
 	const skills: Skill[] = [];
 	const diagnostics: ResourceDiagnostic[] = [];
@@ -246,14 +256,20 @@ function loadSkillsFromDirInternal(
 				}
 			}
 
+			// Ignore rules say what git tracks here. A link is there to be used, often ignored because it leads out of
+			// the repository: it is followed anyway, and what is behind it has only its own ignore files.
+			const isLink = entry.isSymbolicLink();
 			const relPath = toPosixPath(relative(root, fullPath));
 			const ignorePath = isDirectory ? `${relPath}/` : relPath;
-			if (ig.ignores(ignorePath)) {
+			if (!isLink && ig.ignores(ignorePath)) {
 				continue;
 			}
 
 			if (isDirectory) {
-				const subResult = loadSkillsFromDirInternal(fullPath, source, false, ig, root);
+				const nowEntered = isLink ? enterLinkedDir(dir, fullPath, entered) : entered;
+				if (!nowEntered) continue;
+				const subIgnore = isLink ? ignore() : ig;
+				const subResult = loadSkillsFromDirInternal(fullPath, source, false, subIgnore, root, nowEntered);
 				skills.push(...subResult.skills);
 				diagnostics.push(...subResult.diagnostics);
 				continue;
