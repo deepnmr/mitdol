@@ -24,6 +24,7 @@ import type {
 	Usage,
 } from "@earendil-works/pi-ai/compat";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
+import { estimateTextChars } from "@earendil-works/pi-ai/utils/estimate";
 import { convertToLlm } from "../messages.ts";
 import {
 	buildSessionProjection,
@@ -277,13 +278,13 @@ const ESTIMATED_IMAGE_CHARS = 4800;
 
 function estimateTextAndImageContentChars(content: string | Array<{ type: string; text?: string }>): number {
 	if (typeof content === "string") {
-		return content.length;
+		return estimateTextChars(content);
 	}
 
 	let chars = 0;
 	for (const block of content) {
 		if (block.type === "text" && block.text) {
-			chars += block.text.length;
+			chars += estimateTextChars(block.text);
 		} else if (block.type === "image") {
 			chars += ESTIMATED_IMAGE_CHARS;
 		}
@@ -292,8 +293,8 @@ function estimateTextAndImageContentChars(content: string | Array<{ type: string
 }
 
 /**
- * Estimate token count for a message using chars/4 heuristic.
- * This is conservative (overestimates tokens).
+ * Estimate token count for a message using a chars/4 heuristic,
+ * with CJK characters weighted for their denser tokens (estimateTextChars).
  */
 export function estimateTokens(message: AgentMessage): number {
 	let chars = 0;
@@ -304,10 +305,10 @@ export function estimateTokens(message: AgentMessage): number {
 			chars = estimateTextAndImageContentChars(system.content);
 			if (system.sections) {
 				for (const section of Object.values(system.sections)) {
-					if (section) chars += section.length;
+					if (section) chars += estimateTextChars(section);
 				}
 			}
-			if (system.toolsAdded) chars += JSON.stringify(system.toolsAdded).length;
+			if (system.toolsAdded) chars += estimateTextChars(JSON.stringify(system.toolsAdded));
 			return Math.ceil(chars / 4);
 		}
 		case "user": {
@@ -320,11 +321,11 @@ export function estimateTokens(message: AgentMessage): number {
 			const assistant = message as AssistantMessage;
 			for (const block of assistant.content) {
 				if (block.type === "text") {
-					chars += block.text.length;
+					chars += estimateTextChars(block.text);
 				} else if (block.type === "thinking") {
-					chars += block.thinking.length;
+					chars += estimateTextChars(block.thinking);
 				} else if (block.type === "toolCall") {
-					chars += block.name.length + JSON.stringify(block.arguments).length;
+					chars += block.name.length + estimateTextChars(JSON.stringify(block.arguments));
 				}
 			}
 			return Math.ceil(chars / 4);
@@ -337,12 +338,12 @@ export function estimateTokens(message: AgentMessage): number {
 		case "bashExecution": {
 			// !! output is excluded from the LLM context (see convertToLlm)
 			if (message.excludeFromContext) return 0;
-			chars = message.command.length + message.output.length;
+			chars = estimateTextChars(message.command) + estimateTextChars(message.output);
 			return Math.ceil(chars / 4);
 		}
 		case "branchSummary":
 		case "compactionSummary": {
-			chars = message.summary.length;
+			chars = estimateTextChars(message.summary);
 			return Math.ceil(chars / 4);
 		}
 	}

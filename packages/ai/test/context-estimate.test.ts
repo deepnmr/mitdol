@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildBaseOptions } from "../src/api/simple-options.ts";
 import type { AssistantMessage, Model, Usage } from "../src/types.ts";
-import { estimateContextTokens } from "../src/utils/estimate.ts";
+import {
+	estimateContextTokens,
+	estimateMessageTokens,
+	estimateTextChars,
+	estimateTextTokens,
+} from "../src/utils/estimate.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
 
 function createUsage(totalTokens: number): Usage {
@@ -55,6 +60,33 @@ describe("context token estimation", () => {
 			lastUsageIndex: 0,
 		});
 		expect(buildBaseOptions(model, context).maxTokens).toBe(2_904);
+	});
+
+	it.each([
+		["Hangul", "가", 3],
+		["kana", "あ", 3],
+		["Han", "漢", 3],
+		["full-width forms", "！", 3],
+		["supplementary Han, two units", "𠀀", 6],
+		["Latin", "a", 1],
+		["accented Latin", "é", 1],
+		["emoji, two units", "😀", 2],
+	])("weights %s", (_script, character, expected) => {
+		expect(estimateTextChars(character)).toBe(expected);
+	});
+
+	it("counts CJK text in every part of a message", () => {
+		const korean = "가".repeat(350);
+		const assistant = createAssistant(100, 0);
+		assistant.content = [
+			{ type: "text", text: korean },
+			{ type: "thinking", thinking: korean },
+			{ type: "toolCall", id: "1", name: "", arguments: { a: korean } },
+		];
+
+		expect(estimateTextTokens(korean)).toBe(300);
+		expect(estimateMessageTokens({ role: "user", content: korean, timestamp: 1 })).toBe(300);
+		expect(estimateMessageTokens(assistant)).toBe(Math.ceil((3 * 1050 + '{"a":""}'.length) / 3.5));
 	});
 
 	it("ignores stale assistant usage after a newer message is inserted before it", () => {

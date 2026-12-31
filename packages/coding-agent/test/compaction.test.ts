@@ -10,6 +10,7 @@ import {
 	compact,
 	DEFAULT_COMPACTION_SETTINGS,
 	estimateContextTokens,
+	estimateTokens,
 	findCutPoint,
 	getLastAssistantUsage,
 	prepareCompaction,
@@ -285,6 +286,27 @@ describe("estimateContextTokens", () => {
 
 		expect(estimateContextTokens([...anchor, bash(true)]).trailingTokens).toBe(0);
 		expect(estimateContextTokens([...anchor, bash(false)]).trailingTokens).toBe(202);
+	});
+});
+
+describe("estimateTokens", () => {
+	it("counts Korean text denser than Latin text of the same length", () => {
+		// 820 characters, 580 of them Hangul syllables: length / 4 alone gave 205.
+		const korean = "가".repeat(580) + " ".repeat(240);
+
+		expect(estimateTokens({ role: "user", content: korean, timestamp: 1 })).toBe(495);
+		expect(estimateTokens({ role: "user", content: "a".repeat(820), timestamp: 1 })).toBe(205);
+		expect(
+			estimateTokens({
+				role: "bashExecution",
+				command: "가",
+				output: "나다라",
+				exitCode: 0,
+				cancelled: false,
+				truncated: false,
+				timestamp: 1,
+			}),
+		).toBe(3);
 	});
 });
 
