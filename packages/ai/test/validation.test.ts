@@ -103,6 +103,21 @@ describe("validateToolArguments", () => {
 		}
 	});
 
+	it("decodes arrays and objects that arrive as JSON text", () => {
+		const paths = createToolCallWithPlainSchema(
+			{ type: "array", items: { type: "string" } } as Tool["parameters"],
+			'["a.png","b.png"]',
+		);
+		expect(validateToolArguments(paths.tool, paths.toolCall)).toEqual({ value: ["a.png", "b.png"] });
+
+		const point = createToolCallWithPlainSchema(Type.Object({ x: Type.Number() }), '{"x":1}');
+		expect(validateToolArguments(point.tool, point.toolCall)).toEqual({ value: { x: 1 } });
+		expect(point.toolCall.arguments).toEqual({ value: '{"x":1}' });
+
+		const text = createToolCallWithPlainSchema(Type.String(), '["a.png"]');
+		expect(validateToolArguments(text.tool, text.toolCall)).toEqual({ value: '["a.png"]' });
+	});
+
 	it("treats null as omission for optional non-nullable properties", () => {
 		const tool: Tool = {
 			name: "echo",

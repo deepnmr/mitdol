@@ -45,6 +45,58 @@ describe("compile options", () => {
 	});
 });
 
+describe("JSON text of arrays and objects", () => {
+	const strings = { type: "array", items: { type: "string" } };
+	const point = { type: "object", properties: { x: { type: "number" } }, required: ["x"] };
+
+	it.each([
+		["an array", strings, '["a.png","b.png"]', ["a.png", "b.png"]],
+		["an array with space around it", strings, ' \n["a.png"] ', ["a.png"]],
+		["an empty array", strings, "[]", []],
+		["an object, whose members are coerced too", point, '{"x":"1"}', { x: 1 }],
+		["items", { type: "array", items: point }, ['{"x":1}', { x: 2 }], [{ x: 1 }, { x: 2 }]],
+		["text inside text", { type: "array", items: point }, '["{\\"x\\":1}"]', [{ x: 1 }]],
+		["a nullable array", { anyOf: [strings, { type: "null" }] }, '["a"]', ["a"]],
+		["a type array", { type: ["array", "null"], items: { type: "string" } }, '["a"]', ["a"]],
+		["a tuple", { type: "array", items: [{ type: "number" }] }, "[1]", [1]],
+	])("decodes %s", (_name, schema, value, expected) => {
+		expect(coerceValue(schema, value)).toEqual(expected);
+	});
+
+	it.each([
+		["a string", { type: "string" }, '["a"]', '["a"]'],
+		["a string or an array", { anyOf: [{ type: "string" }, strings] }, '["a"]', '["a"]'],
+		["an enum of strings or an array", { anyOf: [{ enum: ["a"] }, strings] }, '["a"]', ['["a"]']],
+		["a schema that does not say", {}, '["a"]', '["a"]'],
+		["an object where an array is meant", strings, '{"x":1}', ['{"x":1}']],
+		["text that is not JSON", strings, "[draft] notes.md", ["[draft] notes.md"]],
+		["a plain single value", strings, "a.png", ["a.png"]],
+	])("does not decode for %s", (_name, schema, value, expected) => {
+		expect(coerceValue(schema, value)).toEqual(expected);
+	});
+
+	it("follows references, also recursive ones", () => {
+		const schema = {
+			$ref: "#/$defs/tree",
+			$defs: {
+				tree: {
+					type: "object",
+					properties: { children: { type: "array", items: { $ref: "#/$defs/tree" } }, loop: { $ref: "#/$defs/loop" } },
+				},
+				loop: { $ref: "#/$defs/loop" },
+			},
+		};
+		expect(coerce(schema, { children: '[{"children":"[{}]"}]' })).toEqual({ children: [{ children: [{}] }] });
+		expect(coerce(schema, { loop: "[1]" })).toEqual({ loop: "[1]" });
+	});
+
+	it("does not modify the value", () => {
+		const value = { tags: '["a"]' };
+		coerce({ type: "object", properties: { tags: strings } }, value);
+		expect(value).toEqual({ tags: '["a"]' });
+	});
+});
+
 describe("coerce", () => {
 	it("never modifies the value", () => {
 		const value = { count: "42", tags: "a" };

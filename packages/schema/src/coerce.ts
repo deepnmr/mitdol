@@ -2,6 +2,9 @@
 // schema most likely meant, before it is checked. Only validators compiled with `{ coerce: true }` have it, and they
 // build it on their first coerce() or parse(); the check path never runs it.
 //
+// Before the passes, an array or object that arrived as its JSON text is decoded where the schema names the types it takes
+// and a string is none of them: pass 2 would wrap `'["a","b"]'` into a one-item array that passes the check.
+//
 // Three passes, in this order:
 // 1. Optional nulls: a `null` in an optional property whose schema rejects null is dropped, as if omitted.
 // 2. Conversion rules ported from TypeBox 1.3.27's Value.Convert (MIT), keyed on JSON Schema structure (`$ref`, `const`,
@@ -50,7 +53,8 @@ export class Coercer {
 	/** `value` coerced: a copy along the changed paths only, or `value` itself when nothing changes. */
 	coerce(value: unknown): unknown {
 		const base = this.c.r.rootBase;
-		const withoutNulls = this.dropOptionalNulls(value, this.schema, base);
+		const decoded = this.decodeJsonText(value, this.schema, base);
+		const withoutNulls = this.dropOptionalNulls(decoded, this.schema, base);
 		return this.coerceTypes(this.convertOnly(withoutNulls), this.schema, base);
 	}
 
@@ -106,6 +110,107 @@ export class Coercer {
 
 	private baseOf(node: unknown, base: string): string {
 		return isSchemaObject(node) ? this.c.r.baseFor(node, base) : base;
+	}
+
+	// ---------------------------------------------------------------------------------------------------------------
+	// JSON text of arrays and objects
+	// ---------------------------------------------------------------------------------------------------------------
+
+	private decodeJsonText(value: unknown, schema: unknown, base: string): unknown {
+		if (typeof value === "string") {
+			// Most strings are no JSON structure: look at the text before the schema.
+			const wanted = /^\s*\[/.test(value) ? "array" : /^\s*\{/.test(value) ? "object" : undefined;
+			if (wanted === undefined) return value;
+			const accepted = this.acceptedTypes(schema, base, []);
+			if (accepted === undefined || accepted.has("string") || !accepted.has(wanted)) return value;
+			let parsed: unknown;
+			try {
+				parsed = JSON.parse(value);
+			} catch {
+				return value;
+			}
+			return this.decodeJsonText(parsed, schema, base);
+		}
+		if (typeof value !== "object" || value === null) return value;
+		const target = this.structureSchema(schema, base, Array.isArray(value) ? "array" : "object");
+		if (target === undefined) return value;
+		const { node, base: b } = target;
+		if (Array.isArray(value)) {
+			return mapItems(value, (item, i) => {
+				const itemSchema = itemSchemaAt(node, i);
+				return itemSchema === undefined ? item : this.decodeJsonText(item, itemSchema, b);
+			});
+		}
+		if (!isPlainObject(value)) return value;
+		const properties = isSchemaObject(node.properties) ? node.properties : {};
+		const patterns = isSchemaObject(node.patternProperties) ? Object.entries(node.patternProperties) : [];
+		let out: Record<string, unknown> | undefined;
+		for (const key of Object.keys(value)) {
+			const property = Object.hasOwn(properties, key)
+				? properties[key]
+				: (patterns.find(([pattern]) => sharedRegex(pattern).test(key))?.[1] ?? node.additionalProperties);
+			const next = this.decodeJsonText(value[key], property, b);
+			if (next === value[key]) continue;
+			out ??= { ...value };
+			out[key] = next;
+		}
+		return out ?? value;
+	}
+
+	/**
+	 * The JSON types a schema takes, or undefined when it does not say. `entered` holds the nodes on the way here: a
+	 * node that leads back to itself adds no type.
+	 */
+	private acceptedTypes(schema: unknown, base: string, entered: readonly object[]): Set<string> | undefined {
+		if (!isSchemaObject(schema)) return undefined;
+		if (entered.includes(schema)) return new Set();
+		const b = this.baseOf(schema, base);
+		const path = [...entered, schema];
+		if (typeof schema.$ref === "string") {
+			const target = this.follow(schema.$ref, b);
+			return target && this.acceptedTypes(target.node, target.base, path);
+		}
+		const types = typesOf(schema);
+		if (types.length > 0) return new Set(types);
+		if (Object.hasOwn(schema, "const")) return new Set([jsonTypeOf(schema.const)]);
+		if (Array.isArray(schema.enum)) return new Set(schema.enum.map(jsonTypeOf));
+		const branches = unionBranches(schema);
+		if (branches === undefined) return undefined;
+		const accepted = new Set<string>();
+		for (const branch of branches) {
+			const branchTypes = this.acceptedTypes(branch, b, path);
+			if (branchTypes === undefined) return undefined;
+			for (const type of branchTypes) accepted.add(type);
+		}
+		return accepted;
+	}
+
+	/** The one schema node that describes a value of `type`: through references, and in a union its only such branch. */
+	private structureSchema(
+		schema: unknown,
+		base: string,
+		type: "array" | "object",
+		entered: readonly object[] = [],
+	): { node: SchemaObject; base: string } | undefined {
+		if (!isSchemaObject(schema) || entered.includes(schema)) return undefined;
+		const b = this.baseOf(schema, base);
+		const path = [...entered, schema];
+		if (typeof schema.$ref === "string") {
+			const target = this.follow(schema.$ref, b);
+			return target && this.structureSchema(target.node, target.base, type, path);
+		}
+		if (typesOf(schema).includes(type)) return { node: schema, base: b };
+		const matching = unionBranches(schema)?.filter((branch) => this.acceptedTypes(branch, b, path)?.has(type));
+		return matching?.length === 1 ? this.structureSchema(matching[0], b, type, path) : undefined;
+	}
+
+	private follow(ref: string, base: string): { node: SchemaObject; base: string } | undefined {
+		try {
+			const target = this.c.r.resolve(ref, base);
+			return isSchemaObject(target.node) ? { node: target.node, base: target.base } : undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
@@ -394,6 +499,17 @@ function itemSchemaAt(schema: SchemaObject, index: number): unknown {
 	if (Array.isArray(schema.items)) return schema.items[index];
 	if (Array.isArray(schema.prefixItems) && index < schema.prefixItems.length) return schema.prefixItems[index];
 	return schema.items;
+}
+
+/** The branches of an `anyOf` or `oneOf` node. */
+function unionBranches(schema: SchemaObject): readonly unknown[] | undefined {
+	if (Array.isArray(schema.anyOf)) return schema.anyOf;
+	return Array.isArray(schema.oneOf) ? schema.oneOf : undefined;
+}
+
+function jsonTypeOf(value: unknown): string {
+	if (value === null) return "null";
+	return Array.isArray(value) ? "array" : typeof value;
 }
 
 /** `items` mapped by `map`; the same array when every item maps to itself. */

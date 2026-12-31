@@ -1,7 +1,8 @@
 // The reviewers' probes of the schema switch (round 1) as regression tests: TypeBox-built and plain JSON
 // (MCP-shaped) tool schemas with arguments through validateToolArguments. Each case's outcome is "ok <coerced
 // arguments>", "REJECT <first error line>" or "THROW <message>". Cases marked as TypeBox-only record the documented
-// differences from TypeBox (see the CHANGELOG): Refine. BigInt and Undefined convert as TypeBox converted them.
+// differences from TypeBox (see the CHANGELOG): Refine. An array sent as its JSON text is decoded, where TypeBox wraps
+// the text into a one-item array. BigInt and Undefined convert as TypeBox converted them.
 
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: TypeBox template literal syntax.
 // biome-ignore-all lint/suspicious/noThenProperty: JSON Schema's `then` keyword.
@@ -530,7 +531,7 @@ const expected: Record<string, string> = {
 	'mcp-type-integer-float-0 {"n":1.5}': 'ok {"n":1}',
 	'mcp-format-unknown {"s":"xx"}': 'ok {"s":"xx"}',
 	'mcp-required-null-string {"q":null}': 'ok {"q":"null"}',
-	'mcp-array-json-string {"p":"[\\"a\\",\\"b\\"]"}': 'ok {"p":["[\\"a\\",\\"b\\"]"]}',
+	'mcp-array-json-string {"p":"[\\"a\\",\\"b\\"]"}': 'ok {"p":["a","b"]}',
 	'mcp-integer-float {"n":3.7}': 'ok {"n":3}',
 	'mcp-integer-float {"n":"3.7"}': 'ok {"n":3}',
 	'mcp-empty-schema {"a":1}': 'ok {"a":1}',

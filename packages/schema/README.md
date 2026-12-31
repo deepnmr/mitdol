@@ -152,7 +152,10 @@ else result.errors; // [{ path: "/offset", keyword: "type", message: "expected i
 changes, and never modifies `value`. A value no rule applies to stays as it is. `parse(value)` coerces, then checks:
 `{ ok: true, value }` with the coerced value, or `{ ok: false, errors }` with the errors of the coerced value.
 
-Three passes run in order:
+First, an array or object that arrived as its JSON text (`"[\"a.png\"]"`) is decoded, at any depth, where the schema
+names the types it takes, the decoded type is one of them and `string` is not. Text that is not valid JSON stays.
+
+Then three passes run in order:
 
 1. **Optional nulls.** A `null` in an optional property whose schema rejects `null` is dropped, as if omitted.
 2. **Conversions**, ported from TypeBox 1.3.27's `Value.Convert` and keyed on JSON Schema keywords (the first that
