@@ -1,4 +1,4 @@
-import { access, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -51,6 +51,29 @@ describe("withFileMutationQueue", () => {
 
 		await Promise.all([first, second]);
 		expect(order).toEqual(["first:start", "first:end", "second:start", "second:end"]);
+	});
+
+	it("serializes operations for a new file reached through a linked and the real folder", async () => {
+		const dir = await createTempDir();
+		await mkdir(join(dir, "real"));
+		await symlink(join(dir, "real"), join(dir, "link"), "junction");
+		const order: string[] = [];
+
+		await Promise.all([
+			withFileMutationQueue(join(dir, "link", "new", "file.txt"), async () => {
+				order.push("first:start");
+				await delay(30);
+				order.push("first:end");
+			}),
+			withFileMutationQueue(join(dir, "real", "new", "file.txt"), async () => {
+				order.push("second");
+			}),
+			withFileMutationQueue(join(dir, "real", "new", "other.txt"), async () => {
+				order.push("other");
+			}),
+		]);
+
+		expect(order).toEqual(["first:start", "other", "first:end", "second"]);
 	});
 
 	it("allows different files to proceed in parallel", async () => {

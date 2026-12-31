@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises";
-import { resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { getPathComparisonKey } from "../../utils/paths.ts";
 
 const fileMutationQueues = new Map<string, Promise<void>>();
@@ -15,18 +15,24 @@ function isMissingPathError(error: unknown): boolean {
 	);
 }
 
+/**
+ * The real path of `path`. A file that does not exist yet has none: its nearest existing folder is resolved instead, so
+ * the same new file reached through a linked folder and through the real one is the same path.
+ */
+async function realPathOrFuture(path: string): Promise<string> {
+	try {
+		return await realpath(path);
+	} catch (error) {
+		const parent = dirname(path);
+		if (!isMissingPathError(error) || parent === path) throw error;
+		return join(await realPathOrFuture(parent), basename(path));
+	}
+}
+
 // Platform casing too: a file that does not exist yet has no real path, so on
 // Windows `a.txt` and `A.txt` would otherwise get separate queues for one file.
 async function getMutationQueueKey(filePath: string): Promise<string> {
-	const resolvedPath = resolve(filePath);
-	try {
-		return getPathComparisonKey(await realpath(resolvedPath));
-	} catch (error) {
-		if (isMissingPathError(error)) {
-			return getPathComparisonKey(resolvedPath);
-		}
-		throw error;
-	}
+	return getPathComparisonKey(await realPathOrFuture(resolve(filePath)));
 }
 
 /**
