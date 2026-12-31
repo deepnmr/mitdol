@@ -553,7 +553,8 @@ export function findProviderDefault(
  * Find the initial model to use based on priority:
  * 1. First model from scoped models (if not continuing/resuming)
  * 2. Resumed session, then saved default from settings
- * 3. Provider recommendation or built-in default, then first available model
+ * 3. Provider recommendation or built-in default, then first available model; providers that only found shared cloud
+ *    credentials in the environment come after all others
  */
 export async function findInitialModel(options: {
 	scopedModels: ScopedModel[];
@@ -629,17 +630,23 @@ export async function findInitialModel(options: {
 	if (!model) {
 		const byProvider = Map.groupBy(modelRuntime.getAvailableSnapshot(), (entry) => entry.provider);
 		const providers = new Set([...Object.keys(defaultModelPerProvider), ...byProvider.keys(), ...pending.keys()]);
-		for (const id of providers) {
-			let models = byProvider.get(id);
-			if (pending.has(id)) {
-				await discover(id);
-				models = modelRuntime.getAvailableSnapshot().filter((entry) => entry.provider === id);
+		// An AWS profile in the shell is usually there for other work. It must not outrank a provider the user set up.
+		const isAmbient = (id: string) => modelRuntime.getProviderAuthStatus(id).ambient === true;
+		for (const ambient of [false, true]) {
+			for (const id of providers) {
+				if (isAmbient(id) !== ambient) continue;
+				let models = byProvider.get(id);
+				if (pending.has(id)) {
+					await discover(id);
+					models = modelRuntime.getAvailableSnapshot().filter((entry) => entry.provider === id);
+				}
+				if (!models?.length) continue;
+				model = findProviderDefault(modelRuntime, id, models);
+				if (model) break;
 			}
-			if (!models?.length) continue;
-			model = findProviderDefault(modelRuntime, id, models);
+			model ??= modelRuntime.getAvailableSnapshot().find((entry) => isAmbient(entry.provider) === ambient);
 			if (model) break;
 		}
-		model ??= modelRuntime.getAvailableSnapshot()[0];
 	}
 	const perModel = model && modelThinkingLevels?.[`${model.provider}/${model.id}`];
 	return {

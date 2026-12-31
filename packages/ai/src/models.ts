@@ -743,7 +743,7 @@ class ModelsImpl implements MutableModels {
 		// credential written meanwhile and refresh it, which checking auth must never do (#11692).
 		try {
 			const resolution = await apiKey.resolve({ ctx: this.authContext, credential, signal });
-			return resolution ? { source: resolution.source, type: "api_key" } : undefined;
+			return resolution ? { source: resolution.source, ambient: resolution.ambient, type: "api_key" } : undefined;
 		} catch (error) {
 			throw new ModelsError("auth", `API key auth failed for provider ${provider.id}`, { cause: error });
 		}

@@ -201,6 +201,8 @@ export AWS_REGION=us-west-2
 # AWS_DEFAULT_REGION is also supported
 ```
 
+A profile, access keys or a role found in the environment make Bedrock available, but the automatic default model comes from another configured provider if there is one. Log in to Bedrock with `/login`, set `AWS_BEARER_TOKEN_BEDROCK` or save a default model to prefer it. The same applies to Google Vertex AI with application default credentials.
+
 Pi also supports ECS task credentials and IRSA through the standard `AWS_CONTAINER_CREDENTIALS_*` and `AWS_WEB_IDENTITY_TOKEN_FILE` variables.
 
 ### Cloudflare AI Gateway

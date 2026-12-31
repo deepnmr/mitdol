@@ -149,6 +149,8 @@ export type AuthStatus = {
 	configured: boolean;
 	source?: "stored" | "runtime" | "environment" | "fallback" | "models_json_key" | "models_json_command";
 	label?: string;
+	/** The credentials are a cloud account's shared ones, not chosen for this provider (`AuthCheck.ambient`). */
+	ambient?: true;
 };
 
 export const clearApiKeyCache = clearConfigValueCache;
@@ -620,7 +622,7 @@ function composeApiKeyAuth(
 				if (inherited?.check) return inherited.check(input);
 				if (input.credential.key) return { type: "api_key", source: "stored credential" };
 				const resolved = await inherited?.resolve(input);
-				return resolved ? { type: "api_key", source: resolved.source } : undefined;
+				return resolved ? { type: "api_key", source: resolved.source, ambient: resolved.ambient } : undefined;
 			}
 			if (rawKey !== undefined) {
 				if (isCommandConfigValue(rawKey)) return { type: "api_key", source: "configured API key" };
@@ -632,7 +634,7 @@ function composeApiKeyAuth(
 			}
 			if (inherited?.check) return inherited.check(input);
 			const resolved = await inherited?.resolve(input);
-			return resolved ? { type: "api_key", source: resolved.source } : undefined;
+			return resolved ? { type: "api_key", source: resolved.source, ambient: resolved.ambient } : undefined;
 		},
 		resolve: async (input) => {
 			let result: AuthResult | undefined;

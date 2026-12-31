@@ -747,6 +747,61 @@ describe("default model selection", () => {
 		return runtime;
 	}
 
+	describe("with AWS credentials in the environment", () => {
+		const ambient: Record<string, string>[] = [
+			{ AWS_PROFILE: "work" },
+			{ AWS_ACCESS_KEY_ID: "id", AWS_SECRET_ACCESS_KEY: "secret" },
+			{ AWS_WEB_IDENTITY_TOKEN_FILE: "/token" },
+		];
+
+		/** The automatic default among Bedrock and the given providers, whatever the developer's environment has. */
+		async function selectAmong(env: Record<string, string>, credentials: AuthStorage, others: string[]) {
+			for (const name of [
+				"AWS_BEARER_TOKEN_BEDROCK",
+				"AWS_PROFILE",
+				"AWS_ACCESS_KEY_ID",
+				"AWS_SECRET_ACCESS_KEY",
+				"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+				"AWS_CONTAINER_CREDENTIALS_FULL_URI",
+				"AWS_WEB_IDENTITY_TOKEN_FILE",
+			]) {
+				vi.stubEnv(name, env[name]);
+			}
+			const runtime = getModelRuntime(await createInMemoryModelRegistry(credentials));
+			await runtime.refresh({ allowNetwork: false });
+			const snapshot = runtime.getAvailableSnapshot.bind(runtime);
+			vi.spyOn(runtime, "getAvailableSnapshot").mockImplementation(() =>
+				snapshot().filter((entry) => ["amazon-bedrock", ...others].includes(entry.provider)),
+			);
+			const result = await findInitialModel({ modelRuntime: runtime, scopedModels: [], isContinuing: false });
+			await runtime.dispose();
+			return result.model;
+		}
+
+		test.each(ambient)("%j does not outrank a provider the user signed in to", async (env) => {
+			const credentials = AuthStorage.inMemory({ anthropic: { type: "api_key", key: "test-key" } });
+			const model = await selectAmong(env, credentials, ["anthropic"]);
+			expect(model).toMatchObject({ provider: "anthropic", id: defaultModelPerProvider.anthropic });
+		});
+
+		test.each(ambient)("%j is used when nothing else is available", async (env) => {
+			const model = await selectAmong(env, AuthStorage.inMemory(), []);
+			expect(model?.provider).toBe("amazon-bedrock");
+		});
+
+		test("a choice of Bedrock keeps its place", async () => {
+			const chosen = AuthStorage.inMemory({
+				anthropic: { type: "api_key", key: "test-key" },
+				"amazon-bedrock": { type: "api_key" },
+			});
+			expect((await selectAmong({ AWS_PROFILE: "work" }, chosen, ["anthropic"]))?.provider).toBe("amazon-bedrock");
+
+			const signedIn = AuthStorage.inMemory({ anthropic: { type: "api_key", key: "test-key" } });
+			const token = { AWS_BEARER_TOKEN_BEDROCK: "token", AWS_PROFILE: "work" };
+			expect((await selectAmong(token, signedIn, ["anthropic"]))?.provider).toBe("amazon-bedrock");
+		});
+	});
+
 	test("keeps Copilot available when registration rebuilds a recommendation overlay", async () => {
 		const id = "github-copilot";
 		const recommended = getBuiltinModels(id).find((model) => model.id !== defaultModelPerProvider[id])!;
@@ -820,6 +875,7 @@ describe("default model selection", () => {
 			const modelRuntime = {
 				getAvailableSnapshot: () => models,
 				getProvider: () => ({ getDefaultModelId: () => recommended }),
+				getProviderAuthStatus: () => ({ configured: true }),
 			} as unknown as Parameters<typeof findInitialModel>[0]["modelRuntime"];
 			const result = await findInitialModel({ modelRuntime, scopedModels: [], isContinuing: false });
 			expect(result.model?.id).toBe(expected);
@@ -842,6 +898,7 @@ describe("default model selection", () => {
 		const modelRuntime = {
 			getAvailableSnapshot: () => (builtin ? [{ ...fallback, id: "first" }, fallback] : [fallback]),
 			getProvider: (id: string) => (id === provider.id ? provider : undefined),
+			getProviderAuthStatus: () => ({ configured: true }),
 		} as unknown as Parameters<typeof findInitialModel>[0]["modelRuntime"];
 		const result = await findInitialModel({ modelRuntime, scopedModels: [], isContinuing: false });
 		expect(result.model).toBe(fallback);
@@ -892,6 +949,7 @@ describe("default model selection", () => {
 		const registry = {
 			getAvailableSnapshot: () => [aiGatewayModel],
 			getProvider: () => undefined,
+			getProviderAuthStatus: () => ({ configured: true }),
 		} as unknown as Parameters<typeof findInitialModel>[0]["modelRuntime"];
 
 		const result = await findInitialModel({
@@ -930,6 +988,7 @@ describe("default model selection", () => {
 			hasConfiguredAuth: (provider: string) => provider === "spark-two",
 			getAvailableSnapshot: () => [localDeepSeekModel],
 			getProvider: () => undefined,
+			getProviderAuthStatus: () => ({ configured: true }),
 		} as unknown as Parameters<typeof findInitialModel>[0]["modelRuntime"];
 
 		const result = await findInitialModel({

@@ -107,10 +107,17 @@ export interface AuthResult {
 	env?: ProviderEnv;
 	/** Human-readable label for status UI: "ANTHROPIC_API_KEY", "OAuth", "~/.aws/credentials". */
 	source?: string;
+	/**
+	 * Set when the credentials come only from a cloud account's shared chain (an AWS profile or access keys, Google
+	 * application default credentials) that the user may have for other work, not from a choice of this provider.
+	 */
+	ambient?: true;
 }
 
 export interface AuthCheck {
 	source?: string;
+	/** As in `AuthResult`. */
+	ambient?: true;
 	type: "api_key" | "oauth";
 }
 

@@ -48,6 +48,8 @@ import type { BedrockOptions } from "../src/api/bedrock-converse-stream.ts";
 import { stream as streamBedrock } from "../src/compat.ts";
 import { getBuiltinModel } from "../src/providers/all.ts";
 import type { Context, Model } from "../src/types.ts";
+import type { ApiKeyCredential } from "../src/auth/types.ts";
+import { amazonBedrockProvider } from "../src/providers/amazon-bedrock.ts";
 
 const context: Context = {
 	messages: [{ role: "user", content: "hello", timestamp: Date.now() }],
@@ -127,5 +129,24 @@ describe("bedrock credential priority", () => {
 			accessKeyId: "AKIAEXAMPLE",
 			secretAccessKey: "secretexample",
 		});
+	});
+});
+
+describe("Bedrock auth found in the environment", () => {
+	const resolve = (env: Record<string, string>, credential?: ApiKeyCredential) =>
+		amazonBedrockProvider().auth.apiKey!.resolve({
+			ctx: { env: async (name) => env[name], fileExists: async () => false },
+			credential,
+			signal: new AbortController().signal,
+		});
+
+	it("marks only shared AWS credentials nobody chose for Bedrock", async () => {
+		expect(await resolve({ AWS_PROFILE: "work" })).toMatchObject({ source: "AWS_PROFILE", ambient: true });
+		expect(await resolve({ AWS_ACCESS_KEY_ID: "a", AWS_SECRET_ACCESS_KEY: "b" })).toMatchObject({ ambient: true });
+		expect((await resolve({ AWS_BEARER_TOKEN_BEDROCK: "token", AWS_PROFILE: "work" }))?.ambient).toBeUndefined();
+		expect((await resolve({ AWS_PROFILE: "work" }, { type: "api_key" }))?.ambient).toBeUndefined();
+		const stored = await resolve({}, { type: "api_key", env: { AWS_PROFILE: "chosen" } });
+		expect(stored).toMatchObject({ source: "stored credential", env: { AWS_PROFILE: "chosen" } });
+		expect(stored?.ambient).toBeUndefined();
 	});
 });
