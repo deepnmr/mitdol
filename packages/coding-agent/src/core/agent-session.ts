@@ -398,6 +398,11 @@ function estimateMessagesTokens(messages: AgentMessage[]): number {
 	return tokens;
 }
 
+/** Refuses a compaction, also one an extension supplied, whose summary would replace the conversation with nothing. */
+function assertCompactionSummary(summary: string): void {
+	if (summary.trim() === "") throw new Error("the summary is empty, so the conversation was kept as it is");
+}
+
 /** Where the leaf moves when the tree is navigated to an entry. */
 export interface TreeNavigationTarget {
 	/** New leaf, or null for the root */
@@ -3218,6 +3223,7 @@ export class AgentSession {
 				throw new Error("Compaction cancelled");
 			}
 
+			assertCompactionSummary(summary);
 			this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
 			const newEntries = this.sessionManager.getEntries();
 			this._refreshFinalizedContext();
@@ -3544,6 +3550,7 @@ export class AgentSession {
 			}
 			abortController.signal.throwIfAborted();
 
+			assertCompactionSummary(summary);
 			this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
 			const newEntries = this.sessionManager.getEntries();
 			this._refreshFinalizedContext();

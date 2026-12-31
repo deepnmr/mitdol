@@ -7,7 +7,7 @@
 
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { RetryCallbacks, RetryPolicy } from "@earendil-works/pi-ai";
-import { contentText, normalizeContext } from "@earendil-works/pi-ai";
+import { normalizeContext } from "@earendil-works/pi-ai";
 import type { Model, SimpleStreamOptions, Usage } from "@earendil-works/pi-ai/compat";
 import {
 	convertToLlm,
@@ -21,7 +21,7 @@ import {
 	type ReadonlySessionManager,
 	type SessionEntry,
 } from "../session-manager.ts";
-import { completeSummarization, estimateTokens, getSummarizationFailure } from "./compaction.ts";
+import { completeSummarization, estimateTokens, readSummaryText } from "./compaction.ts";
 import {
 	computeFileLists,
 	createFileOps,
@@ -373,15 +373,12 @@ export async function generateBranchSummary(
 	if (response.stopReason === "aborted") {
 		return { aborted: true };
 	}
-	const failure = getSummarizationFailure(response, "Branch summarization");
-	if (failure) {
-		return { error: failure };
+	let summary: string;
+	try {
+		summary = readSummaryText(response, "Branch summarization");
+	} catch (error) {
+		return { error: error instanceof Error ? error.message : String(error) };
 	}
-	if (response.content.some((block) => block.type === "toolCall")) {
-		return { error: "Branch summarization attempted to call a tool" };
-	}
-
-	let summary = contentText(response.content);
 
 	// Prepend preamble to provide context about the branch summary
 	summary = BRANCH_SUMMARY_PREAMBLE + summary;
@@ -391,7 +388,7 @@ export async function generateBranchSummary(
 	summary += formatFileOperations(readFiles, modifiedFiles);
 
 	return {
-		summary: summary || "No summary generated",
+		summary,
 		usage: response.usage,
 		readFiles,
 		modifiedFiles,

@@ -186,6 +186,79 @@ describe("AgentSession compaction characterization", () => {
 		expect(harness.session.messages[1]?.role).toBe("compactionSummary");
 	});
 
+	describe("a summary without text", () => {
+		function useThinkingOnlySummary(harness: Harness): void {
+			harness.session.agent.streamFunction = (model) => {
+				const stream = createAssistantMessageEventStream();
+				queueMicrotask(() => {
+					const message: AssistantMessage = {
+						...fauxAssistantMessage([
+							{ type: "thinking", thinking: "planning the summary" },
+							{ type: "text", text: " \n" },
+						]),
+						api: model.api,
+						provider: model.provider,
+						model: model.id,
+						usage: createUsage(10),
+					};
+					stream.push({ type: "done", reason: "stop", message });
+				});
+				return stream;
+			};
+		}
+
+		it("fails manual compaction and keeps the conversation", async () => {
+			const harness = await createHarness();
+			harnesses.push(harness);
+			seedCompactableSession(harness);
+			useThinkingOnlySummary(harness);
+			const before = harness.sessionManager.buildSessionContext().messages;
+
+			await expect(harness.session.compact()).rejects.toThrow(/empty summary/);
+
+			expect(harness.sessionManager.getEntries().some((entry) => entry.type === "compaction")).toBe(false);
+			expect(harness.sessionManager.buildSessionContext().messages).toEqual(before);
+		});
+
+		it("fails automatic compaction and reports it", async () => {
+			const harness = await createHarness();
+			harnesses.push(harness);
+			seedCompactableSession(harness);
+			useThinkingOnlySummary(harness);
+			const failures: Array<string | undefined> = [];
+			harness.session.subscribe((event) => {
+				if (event.type === "compaction_end") failures.push(event.errorMessage);
+			});
+
+			const session = harness.session as unknown as SessionWithCompactionInternals;
+			await expect(session._runAutoCompaction("threshold", false)).resolves.toBe(false);
+
+			expect(failures).toEqual([expect.stringMatching(/empty summary/)]);
+			expect(harness.sessionManager.getEntries().some((entry) => entry.type === "compaction")).toBe(false);
+		});
+
+		it("refuses a blank summary from an extension", async () => {
+			const harness = await createHarness({
+				extensionFactories: [
+					(pi) => {
+						pi.on("session_before_compact", async (event) => ({
+							compaction: {
+								summary: "  \n",
+								firstKeptEntryId: event.preparation.firstKeptEntryId,
+								tokensBefore: event.preparation.tokensBefore,
+							},
+						}));
+					},
+				],
+			});
+			harnesses.push(harness);
+			seedCompactableSession(harness);
+
+			await expect(harness.session.compact()).rejects.toThrow(/summary is empty/);
+			expect(harness.sessionManager.getEntries().some((entry) => entry.type === "compaction")).toBe(false);
+		});
+	});
+
 	it("checkpoints the replayed system state and folds summarized and retained system patches into it", async () => {
 		const harness = await createHarness();
 		harnesses.push(harness);

@@ -108,6 +108,29 @@ describe("branch summarization", () => {
 		expect(result.error).toBe("Branch summarization attempted to call a tool");
 	});
 
+	it("rejects branch summaries without text", async () => {
+		const streamFn: StreamFn = () => {
+			const stream = createAssistantMessageEventStream();
+			queueMicrotask(() =>
+				stream.push({
+					type: "done",
+					reason: "stop",
+					message: response([{ type: "thinking", thinking: "only thoughts" }]),
+				}),
+			);
+			return stream;
+		};
+
+		const result = await generateBranchSummary(entries, {
+			model,
+			signal: new AbortController().signal,
+			streamFn,
+		});
+
+		expect(result.summary).toBeUndefined();
+		expect(result.error).toMatch(/empty summary/);
+	});
+
 	it("rejects length-limited branch summaries", async () => {
 		const streamFn: StreamFn = () => {
 			const stream = createAssistantMessageEventStream();

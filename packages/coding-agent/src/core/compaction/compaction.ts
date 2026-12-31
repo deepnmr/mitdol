@@ -594,6 +594,21 @@ export function getSummarizationFailure(response: AssistantMessage, label: strin
 	return undefined;
 }
 
+/**
+ * The text of a summarization response, or an error when it cannot stand in for the messages it replaces: a failed
+ * or cut-off response, a tool call, or no text at all (a response holding only thinking, for example).
+ */
+export function readSummaryText(response: AssistantMessage, label: string): string {
+	const failure = getSummarizationFailure(response, label);
+	if (failure) throw new Error(failure);
+	if (response.content.some((block) => block.type === "toolCall")) {
+		throw new Error(`${label} attempted to call a tool`);
+	}
+	const text = contentText(response.content);
+	if (text.trim() === "") throw new Error(`${label} failed: the model returned an empty summary`);
+	return text;
+}
+
 function createSummarizationOptions(
 	model: Model<any>,
 	apiKey: string | undefined,
@@ -741,17 +756,7 @@ export async function generateSummaryWithUsage(
 		callbacks,
 	);
 
-	const failure = getSummarizationFailure(response, "Summarization");
-	if (failure) {
-		throw new Error(failure);
-	}
-	if (response.content.some((block) => block.type === "toolCall")) {
-		throw new Error("Summarization attempted to call a tool");
-	}
-
-	const textContent = contentText(response.content);
-
-	return { text: textContent, usage: response.usage };
+	return { text: readSummaryText(response, "Summarization"), usage: response.usage };
 }
 
 // ============================================================================
@@ -1091,16 +1096,5 @@ async function generateTurnPrefixSummary(
 		callbacks,
 	);
 
-	const failure = getSummarizationFailure(response, "Turn prefix summarization");
-	if (failure) {
-		throw new Error(failure);
-	}
-	if (response.content.some((block) => block.type === "toolCall")) {
-		throw new Error("Turn prefix summarization attempted to call a tool");
-	}
-
-	return {
-		text: contentText(response.content),
-		usage: response.usage,
-	};
+	return { text: readSummaryText(response, "Turn prefix summarization"), usage: response.usage };
 }
