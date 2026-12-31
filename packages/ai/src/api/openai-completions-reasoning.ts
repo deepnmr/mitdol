@@ -39,7 +39,7 @@ export type OpenAIReasoningDetail =
  * Replay data stored in `thinkingSignature`. Each kind has its own stored format, and sessions keep them, so
  * every format ever written must stay decodable:
  * - `field`: the field name itself, e.g. `reasoning_content`; the text is replayed in that field.
- * - `details`: a JSON array of OpenRouter `reasoning_details`, replayed as is.
+ * - `details`: a JSON array of OpenRouter `reasoning_details`, replayed by `replayReasoningDetails`.
  * - `opaque`: a JSON object `{ field?, reasoning_opaque }` with GitHub Copilot's opaque reasoning state, replayed
  *   next to the text. No `field` means the opaque value came without text.
  */
@@ -185,6 +185,17 @@ function fillMissingCommonReasoningDetailFields(
 	target.id ??= source.id;
 	target.format ||= source.format;
 	target.index ??= source.index;
+}
+
+/**
+ * Stored details as a request carries them: without `index`, which only orders the deltas of a stream. Strict providers
+ * reject it in a request, and it would come back with every request of the session. Everything else is the provider's.
+ */
+export function replayReasoningDetails(details: readonly OpenAIReasoningDetail[]): OpenAIReasoningDetail[] {
+	return details.map((detail) => {
+		const { index: _index, ...replayed } = detail;
+		return replayed as OpenAIReasoningDetail;
+	});
 }
 
 /**

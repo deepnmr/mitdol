@@ -82,6 +82,7 @@ import {
 	type OpenAICompletionsReasoningField,
 	type OpenAIReasoningDetail,
 	parseOpenAIReasoningDetail,
+	replayReasoningDetails,
 } from "./openai-completions-reasoning.ts";
 import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.ts";
 import {
@@ -1295,7 +1296,7 @@ export function convertMessages(
 				});
 			}
 			if (reasoningReplay?.kind === "details") {
-				assistantMsg.reasoning_details = reasoningReplay.details;
+				assistantMsg.reasoning_details = replayReasoningDetails(reasoningReplay.details);
 			} else if (reasoningReplay?.kind === "opaque") {
 				assistantMsg.reasoning_opaque = reasoningReplay.opaque;
 			}

@@ -102,6 +102,11 @@ async function runOpenAICompletionsStream(messages: AssistantMessage[] = []): Pr
 	}).result();
 }
 
+/** Stored details as they are replayed: `index` orders stream deltas only, and strict providers reject it. */
+function withoutStreamIndex(details: ReadonlyArray<object & { index?: number }>) {
+	return details.map(({ index: _index, ...detail }) => detail);
+}
+
 function getAssistantPayload(payload: unknown): { reasoning?: unknown; reasoning_details?: unknown } | undefined {
 	const messages = (
 		payload as { messages?: Array<{ role?: string; reasoning?: unknown; reasoning_details?: unknown }> }
@@ -181,7 +186,9 @@ describe("openai-completions reasoning_details streaming", () => {
 		await runOpenAICompletionsStream([assistantMessage]);
 
 		const payload = getAssistantPayload(mockState.payloads[1]);
-		expect(payload?.reasoning_details).toEqual(expectedReasoningDetails);
+		expect(payload?.reasoning_details).toEqual(
+			withoutStreamIndex(expectedReasoningDetails),
+		);
 		expect(payload?.reasoning).toBeUndefined();
 	});
 
@@ -249,7 +256,9 @@ describe("openai-completions reasoning_details streaming", () => {
 
 		await runOpenAICompletionsStream([assistantMessage]);
 
-		expect(getAssistantPayload(mockState.payloads[1])?.reasoning_details).toEqual(expectedReasoningDetails);
+		expect(getAssistantPayload(mockState.payloads[1])?.reasoning_details).toEqual(
+			withoutStreamIndex(expectedReasoningDetails),
+		);
 	});
 
 	// https://github.com/earendil-works/pi/issues/9534
@@ -291,7 +300,9 @@ describe("openai-completions reasoning_details streaming", () => {
 
 		await runOpenAICompletionsStream([assistantMessage]);
 
-		expect(getAssistantPayload(mockState.payloads[1])?.reasoning_details).toEqual(expectedReasoningDetails);
+		expect(getAssistantPayload(mockState.payloads[1])?.reasoning_details).toEqual(
+			withoutStreamIndex(expectedReasoningDetails),
+		);
 	});
 
 	// https://github.com/earendil-works/pi/issues/9534
@@ -321,7 +332,9 @@ describe("openai-completions reasoning_details streaming", () => {
 		const assistantMessage = await runOpenAICompletionsStream();
 		await runOpenAICompletionsStream([assistantMessage]);
 
-		expect(getAssistantPayload(mockState.payloads[1])?.reasoning_details).toEqual(expectedReasoningDetails);
+		expect(getAssistantPayload(mockState.payloads[1])?.reasoning_details).toEqual(
+			withoutStreamIndex(expectedReasoningDetails),
+		);
 	});
 
 	// https://github.com/earendil-works/pi/issues/12615
@@ -369,7 +382,9 @@ describe("openai-completions reasoning_details streaming", () => {
 		const assistantMessage = await runOpenAICompletionsStream();
 		await runOpenAICompletionsStream([assistantMessage]);
 
-		expect(getAssistantPayload(mockState.payloads[1])?.reasoning_details).toEqual(expectedReasoningDetails);
+		expect(getAssistantPayload(mockState.payloads[1])?.reasoning_details).toEqual(
+			withoutStreamIndex(expectedReasoningDetails),
+		);
 	});
 });
 
