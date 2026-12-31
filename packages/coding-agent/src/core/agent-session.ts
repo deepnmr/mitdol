@@ -460,7 +460,11 @@ export class AgentSession {
 
 	// Event subscription state
 	private _unsubscribeAgent?: () => void;
-	private _eventListeners: AgentSessionEventListener[] = [];
+	/**
+	 * Unsubscribing while an event is delivered must not make the next listener miss it: a Set iterates on past deleted
+	 * entries. Each subscription is an entry of its own, so a listener can subscribe twice.
+	 */
+	private _eventListeners = new Set<{ readonly listener: AgentSessionEventListener }>();
 	private _isAgentRunActive = false;
 	private _promptPreflightCount = 0;
 	private _agentRunAbortRequested = false;
@@ -1207,8 +1211,8 @@ export class AgentSession {
 
 	/** Emit an event to all listeners */
 	private _emit(event: AgentSessionEvent): void {
-		for (const l of this._eventListeners) {
-			l(event);
+		for (const { listener } of this._eventListeners) {
+			listener(event);
 		}
 	}
 
@@ -1565,14 +1569,12 @@ export class AgentSession {
 	 * Multiple listeners can be added. Returns unsubscribe function for this listener.
 	 */
 	subscribe(listener: AgentSessionEventListener): () => void {
-		this._eventListeners.push(listener);
+		const entry = { listener };
+		this._eventListeners.add(entry);
 
-		// Return unsubscribe function for this specific listener
+		// Return unsubscribe function for this specific subscription
 		return () => {
-			const index = this._eventListeners.indexOf(listener);
-			if (index !== -1) {
-				this._eventListeners.splice(index, 1);
-			}
+			this._eventListeners.delete(entry);
 		};
 	}
 
@@ -1650,7 +1652,7 @@ export class AgentSession {
 			"This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().",
 		);
 		this._disconnectFromAgent();
-		this._eventListeners = [];
+		this._eventListeners = new Set();
 		if (this._cacheWarmer) {
 			this._cacheWarmer.onWarmed = undefined;
 			this._cacheWarmer.cancel();
