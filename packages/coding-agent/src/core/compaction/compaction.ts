@@ -42,6 +42,7 @@ import {
 	halveSummaryInput,
 	type SummaryInput,
 } from "./summary-input.ts";
+import { formatUserLanguageNote, readUserLanguage, splitUserLanguageNote } from "./user-language.ts";
 import {
 	computeFileLists,
 	createFileOps,
@@ -522,6 +523,7 @@ Use this EXACT format:
 
 ## Constraints & Preferences
 - [Any constraints, preferences, or requirements mentioned by user]
+- [The language the user writes in, and any language they asked for replies in]
 - [Or "(none)" if none were mentioned]
 
 ## Progress
@@ -561,6 +563,7 @@ Use this EXACT format:
 
 ## Constraints & Preferences
 - [Preserve existing, add new ones discovered]
+- [The language the user writes in, and any language they asked for replies in]
 
 ## Progress
 ### Done
@@ -974,6 +977,7 @@ Create a concise checkpoint of the user's request and the progress shown above. 
 
 ## Context Needed to Continue
 - [Information from these messages needed to understand the later work]
+- [The language the user writes in, and any language they asked for replies in]
 
 Only summarize information explicitly present above. Do not infer or recreate later messages.`;
 
@@ -1005,9 +1009,10 @@ export async function compact(
 		turnPrefixMessages,
 		isSplitTurn,
 		tokensBefore,
-		previousSummary,
 		fileOps,
 	} = preparation;
+	const previous = splitUserLanguageNote(preparation.previousSummary ?? "");
+	const previousSummary = previous.summary || undefined;
 
 	// Generate summaries and merge into one
 	let summary: string;
@@ -1078,6 +1083,10 @@ export async function compact(
 	// Compute file lists and append to summary
 	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
 	summary += formatFileOperations(readFiles, modifiedFiles);
+
+	// Name the user's language: the summary is written from an English template
+	const language = readUserLanguage([...messagesToSummarize, ...turnPrefixMessages]);
+	summary += formatUserLanguageNote(language.kind === "unknown" ? previous.language : language);
 
 	if (!firstKeptEntryId) {
 		throw new Error("First kept entry has no UUID - session may need migration");

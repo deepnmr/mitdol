@@ -243,6 +243,7 @@ Compaction summaries use this format:
 
 ## Constraints & Preferences
 - [Requirements mentioned by user]
+- [The language the user writes in, and any language they asked for replies in]
 
 ## Progress
 ### Done
@@ -271,7 +272,15 @@ path/to/file2.ts
 <modified-files>
 path/to/changed.ts
 </modified-files>
+
+<user-language>
+Korean: ...
+</user-language>
 ```
+
+The `user-language` note appears when the script of the newest user messages names their language (Korean, Japanese, Chinese, Thai, Greek or Hebrew). It tells the model to keep replying in the user's language although the summary is written from an English template.
+
+A summary without text fails the compaction, and the conversation stays as it is. This also applies to a summary from an extension.
 
 ### Message Serialization
 
@@ -289,6 +298,8 @@ This prevents the model from treating it as a conversation to continue.
 Thinking blocks are omitted. Providers return summaries of the real reasoning, and replayed thinking is often not part of the model's live context, so including it could make the summarization request larger than the context it summarizes.
 
 Tool results are truncated to 2000 characters during serialization. Content beyond that limit is replaced with a marker indicating how many characters were truncated. This keeps summarization requests within reasonable token budgets, since tool results (especially from `read` and `bash`) are typically the largest contributors to context size.
+
+The serialized conversation is then fitted to the summary model: the whole request may take 60% of its context window. If it is larger, the oldest tool steps are left out first, then the oldest other messages before the last request, then older tool steps after it. What is still too long is cut at its end. If the provider rejects the request as too long anyway, it is sent once more with half of the conversation.
 
 ## Custom Summarization via Extensions
 
