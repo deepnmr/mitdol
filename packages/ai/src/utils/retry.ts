@@ -20,7 +20,6 @@ const NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN = buildProviderErrorPattern([
 	"insufficient_quota",
 	"out of budget",
 	"quota exceeded",
-	"billing",
 
 	// Sign in with ChatGPT: the subscription's shared usage limit, which resets
 	// after hours rather than seconds.
@@ -40,6 +39,13 @@ const NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN = buildProviderErrorPattern([
 	"Monthly Google AI Ultra allowance reached",
 	"is not available on the Google AI Ultra plan",
 ]);
+
+/**
+ * The word "billing" in an error that is not a server failure means the account cannot pay. Inside a server failure it
+ * can name the part that is down, e.g. "503 upstream: Billing Scope unavailable".
+ */
+const BILLING_PATTERN = /billing/i;
+const SERVER_FAILURE_PATTERN = /(?<![a-z0-9])5(?:0[0234]|2[0245])(?![a-z0-9])|"type"\s*:\s*"server_error"/i;
 
 const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
 	// Generic provider load, HTTP status, and server-side transient failures.
@@ -335,5 +341,6 @@ export function isRetryableAssistantError(message: AssistantMessage): boolean {
 	if (message.stopReason !== "error" || !message.errorMessage) return false;
 	const errorMessage = message.errorMessage;
 	if (NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN.test(errorMessage)) return false;
+	if (BILLING_PATTERN.test(errorMessage) && !SERVER_FAILURE_PATTERN.test(errorMessage)) return false;
 	return RETRYABLE_PROVIDER_ERROR_PATTERN.test(errorMessage);
 }

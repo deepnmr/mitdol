@@ -217,6 +217,19 @@ describe("provider retry classification", () => {
 		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 	});
 
+	it.each([
+		["503 upstream: Billing Scope unavailable", true],
+		['500 {"error":{"message":"resolve Billing Scope: dial tcp: i/o timeout"}}', true],
+		['{"type":"server_error","code":"workspace_billing_scope_unavailable"}', true],
+		["429 Too many requests: check your plan and billing details", false],
+		["Billing hard limit has been reached. Rate limit applies.", false],
+		["503 insufficient_quota: check your billing", false],
+	])("an error that mentions billing: %s", (errorMessage, retryable) => {
+		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(
+			retryable,
+		);
+	});
+
 	it("classifies assistant error messages", () => {
 		expect(
 			isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded_error" })),

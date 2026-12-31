@@ -45,9 +45,8 @@ export function parseFallbackModels(raw: unknown): { models: LayerModelRef[]; pr
 	return { models, problems };
 }
 
-/** A refusal on purpose (policy, content, billing): sending the same conversation elsewhere would get around it. */
-const DELIBERATE_REFUSAL =
-	/content.?(?:policy|filter)|safety|moderation|policy violation|blocked by|billing|payment required/i;
+/** A refusal on purpose (policy, content, payment): sending the same conversation elsewhere would get around it. */
+const DELIBERATE_REFUSAL = /content.?(?:policy|filter)|safety|moderation|policy violation|blocked by|payment required/i;
 
 /**
  * The provider does not serve the model it was asked for: the `model_not_found` code, the wordings of OpenAI,
@@ -79,6 +78,9 @@ export function classifyProviderFailure(message: AssistantMessage | Error): Fall
 	} else if (message.name === "AbortError" || /aborted|aborterror/i.test(text)) return undefined;
 	if (DELIBERATE_REFUSAL.test(text)) return undefined;
 	const status = statusOf(text);
+	// An account that cannot pay is refused on purpose too. A server failure only names its billing part.
+	const serverFailure = status === undefined ? /"type"\s*:\s*"server_error"/i.test(text) : status >= 500;
+	if (/billing/i.test(text) && !serverFailure) return undefined;
 	if (status !== undefined) {
 		if (status === 401) return "auth";
 		if (status === 429) return "rate_limit";
