@@ -57,6 +57,7 @@ import {
 	resetApiProviders,
 	streamSimple,
 } from "@earendil-works/pi-ai/compat";
+import { parseRetryAfterMs } from "@earendil-works/pi-ai/utils/provider-retry";
 import { classifyProviderFailure, getModelFallback } from "../layers/fallback.ts";
 import { setParentTools } from "../layers/parent-tool-check.ts";
 import { getFinalToolCheck } from "../layers/permissions.ts";
@@ -390,6 +391,11 @@ interface ToolDefinitionEntry {
 	sourceInfo: SourceInfo;
 }
 
+/** The longest wait a server can ask for that a turn sleeps through. */
+const MAX_SERVER_WAIT_MS = 30 * 60_000;
+/** The same when another model can take the request instead. */
+const MAX_SERVER_WAIT_WITH_FALLBACK_MS = 5 * 60_000;
+
 function estimateMessagesTokens(messages: AgentMessage[]): number {
 	let tokens = 0;
 	for (const message of messages) {
@@ -488,6 +494,10 @@ export class AgentSession {
 	 * retry is routed with it as `failed`, since the context no longer contains it.
 	 */
 	private _failedResponse: AssistantMessage | undefined;
+	/** The wait the latest provider response asked for, until its message ends. */
+	private _responseRetryAfterMs: number | undefined;
+	/** Failed responses whose server said when to ask again. */
+	private _serverWaits = new WeakMap<AssistantMessage, { requestedMs: number; until: number }>();
 
 	// Bash execution state
 	private readonly _bashAbortControllers = new Set<AbortController>();
@@ -563,6 +573,14 @@ export class AgentSession {
 
 	constructor(config: AgentSessionConfig) {
 		this.agent = config.agent;
+		const onResponse = this.agent.onResponse;
+		this.agent.onResponse = async (response, model) => {
+			this._responseRetryAfterMs =
+				response.status === 429 || response.status === 503
+					? parseRetryAfterMs((name) => response.headers[name])
+					: undefined;
+			await onResponse?.(response, model);
+		};
 		this.sessionManager = config.sessionManager;
 		this.settingsManager = config.settingsManager;
 		this._scopedModels = config.scopedModels ?? [];
@@ -1298,6 +1316,7 @@ export class AgentSession {
 
 		if (event.type === "message_end" && event.message.role === "assistant") {
 			getModelFallback(this.sessionManager)?.observe(event.message);
+			this._recordServerWait(event.message);
 		}
 		// Emit to extensions first, then notify public listeners.
 		await this._emitExtensionEvent(event);
@@ -4127,7 +4146,34 @@ export class AgentSession {
 		}
 		// Context overflow is handled by compaction, not retry.
 		if (isContextOverflow(message, (this._modelForMessage(message) ?? this.model)?.contextWindow ?? 0)) return false;
-		return isRetryableAssistantError(message);
+		return isRetryableAssistantError(message) && !this._serverWaitIsTooLong(message);
+	}
+
+	/** Keeps the wait the server asked for with its failed message, and says so when the turn will not wait that long. */
+	private _recordServerWait(message: AssistantMessage): void {
+		const requestedMs = this._responseRetryAfterMs;
+		this._responseRetryAfterMs = undefined;
+		if (message.stopReason !== "error" || requestedMs === undefined) return;
+		this._serverWaits.set(message, { requestedMs, until: Date.now() + requestedMs });
+		if (
+			this.settingsManager.getRetrySettings().enabled &&
+			isRetryableAssistantError(message) &&
+			this._serverWaitIsTooLong(message) &&
+			!getModelFallback(this.sessionManager)?.canRecover(message)
+		) {
+			const asked = Math.ceil(requestedMs / 60_000);
+			message.errorMessage = `${message.errorMessage}\nNot retried: the server asked to wait ${asked} minutes (limit: ${MAX_SERVER_WAIT_MS / 60_000}).`;
+		}
+	}
+
+	/** Whether to end the turn, or to ask a fallback model, rather than wait as long as the server asked. */
+	private _serverWaitIsTooLong(message: AssistantMessage): boolean {
+		const wait = this._serverWaits.get(message);
+		if (!wait || wait.requestedMs <= MAX_SERVER_WAIT_WITH_FALLBACK_MS) return false;
+		return (
+			wait.requestedMs > MAX_SERVER_WAIT_MS ||
+			getModelFallback(this.sessionManager)?.canRecover(message) === true
+		);
 	}
 
 	/**
@@ -4191,7 +4237,9 @@ export class AgentSession {
 			return false;
 		}
 
-		const delayMs = retryDelayMs(settings, this._retryAttempt);
+		// The server knows better than the backoff when asking again can succeed; the backoff is the least wait.
+		const serverWaitMs = (this._serverWaits.get(message)?.until ?? 0) - Date.now();
+		const delayMs = Math.max(retryDelayMs(settings, this._retryAttempt), serverWaitMs);
 
 		this._emit({
 			type: "auto_retry_start",

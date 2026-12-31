@@ -92,6 +92,32 @@ describe("request model fallback", () => {
 		return { session, manager, providers, output, feature };
 	}
 
+	it.each([
+		["600", "u11-second", []],
+		["200", undefined, [200_000]],
+	])("a server that asks to wait %s seconds", async (retryAfter, answeredBy, expectedDelays) => {
+		const { session, providers } = await setup(["429 slow down"], true, 3);
+		const delays: number[] = [];
+		session.subscribe((event) => {
+			if (event.type !== "auto_retry_start") return;
+			delays.push(Math.round(event.delayMs / 1000) * 1000);
+			queueMicrotask(() => void session.abort());
+		});
+		providers[0]!.setResponses([
+			async (_context, options, _state, model) => {
+				await options?.onResponse?.({ status: 429, headers: { "retry-after": retryAfter } }, model);
+				return fauxAssistantMessage([], { stopReason: "error", errorMessage: "429 slow down" });
+			},
+		]);
+
+		await session.prompt("question");
+
+		// Five minutes are waited for; a longer wait goes to the next model at once.
+		expect(delays).toEqual(expectedDelays);
+		const last = session.messages.at(-1);
+		expect(last?.role === "assistant" && last.stopReason === "stop" ? last.provider : undefined).toBe(answeredBy);
+	});
+
 	it("drops invalid settings and reports their indexes", () => {
 		const parsed = parseFallbackModels([null, { provider: "p", id: "m" }, { provider: "", id: 2 }]);
 		expect(parsed.models).toEqual([{ provider: "p", id: "m" }]);

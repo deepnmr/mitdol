@@ -137,6 +137,8 @@ See [Themes](themes.md) and [Terminal Setup](terminal-setup.md) for format and p
 | `retry.provider.maxRetries` | number | `0` | Provider-level retry attempts. |
 | `retry.provider.maxRetryDelayMs` | number | `60000` | Maximum server-requested delay in milliseconds. Set to `0` to disable the limit. |
 
+When a `429` or `503` response has a `Retry-After` header, an agent-level retry waits at least that long, also beyond `retry.maxAgentDelayMs`. If the server asks for more than 30 minutes, the turn ends at once and the error names the time. If another model is configured as a fallback, it is asked instead of waiting longer than 5 minutes.
+
 Keep `retry.provider.maxRetries` at `0` unless provider-level retries are required. Provider retries can delay Pi from handling quota and usage-limit errors itself.
 
 ## Shell

@@ -125,6 +125,8 @@ export interface FallbackRequestRecovery {
 	model(selected: Model<Api>): Model<Api>;
 	observe(message: AssistantMessage): void;
 	recover(message: AssistantMessage): boolean;
+	/** Whether `recover` would find another model for this failure. Changes nothing. */
+	canRecover(message: AssistantMessage): boolean;
 	reset(): void;
 }
 
@@ -191,6 +193,17 @@ export function createFallbackFeature(host: HostServices): FallbackFeature {
 			) {
 				message.errorMessage = `${message.errorMessage}\nFallback attempts: ${all.map((attempt) => `${attempt.provider}/${attempt.id} (${attempt.reason})`).join(" -> ")}`;
 			}
+		},
+		canRecover(message) {
+			if (!context || !classifyProviderFailure(message)) return false;
+			const { modelRegistry } = context;
+			const from = asked(message);
+			return models.some(
+				(model) =>
+					!tried(model) &&
+					!(model.provider === from.provider && model.id === from.id) &&
+					modelRegistry.find(model.provider, model.id) !== undefined,
+			);
 		},
 		recover(message) {
 			const reason = classifyProviderFailure(message);

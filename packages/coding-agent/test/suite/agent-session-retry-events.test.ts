@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { fauxAssistantMessage, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, type FauxResponseFactory, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "./harness.ts";
@@ -71,6 +71,85 @@ describe("AgentSession retry and event characterization", () => {
 
 		expect(retryEvents).toEqual(["start:1", "start:2", "end:true"]);
 		expect(harness.faux.state.callCount).toBe(3);
+	});
+
+	describe("a wait the server asked for", () => {
+		/** An HTTP error with headers, as provider adapters report it. */
+		function httpError(status: number, headers: Record<string, string>, errorMessage = `${status} try later`) {
+			const respond: FauxResponseFactory = async (_context, options, _state, model) => {
+				await options?.onResponse?.({ status, headers }, model);
+				return fauxAssistantMessage("", { stopReason: "error", errorMessage });
+			};
+			return respond;
+		}
+
+		/** Runs one prompt, cancels the first retry instead of waiting, and returns the planned delays. */
+		async function plannedDelays(...responses: Parameters<Harness["setResponses"]>[0]) {
+			const harness = await createHarness({
+				settings: { retry: { enabled: true, maxRetries: 3, baseDelayMs: 2000 } },
+			});
+			harnesses.push(harness);
+			const delays: number[] = [];
+			harness.session.subscribe((event) => {
+				if (event.type !== "auto_retry_start") return;
+				delays.push(event.delayMs);
+				queueMicrotask(() => harness.session.abortRetry());
+			});
+			harness.setResponses(responses);
+			await harness.session.prompt("test");
+			return { harness, delays };
+		}
+
+		it.each([
+			[429, { "retry-after": "30" }, 30_000],
+			[503, { "retry-after": "30" }, 30_000],
+			[429, { "retry-after-ms": "45000" }, 45_000],
+			[429, { "retry-after": "1800" }, 1_800_000],
+			// The backoff is the least wait.
+			[429, { "retry-after": "0" }, 2000],
+			// Only these two statuses say when to come back.
+			[500, { "retry-after": "30" }, 2000],
+		])("status %i with %j", async (status, headers, expected) => {
+			const { delays } = await plannedDelays(httpError(status, headers));
+
+			expect(delays).toHaveLength(1);
+			expect(delays[0]).toBeGreaterThan(expected - 1000);
+			expect(delays[0]).toBeLessThanOrEqual(expected);
+		});
+
+		it("ends the turn at once and names the time when it is longer than 30 minutes", async () => {
+			const { harness, delays } = await plannedDelays(httpError(429, { "retry-after": "7200" }));
+
+			expect(delays).toEqual([]);
+			expect(harness.faux.state.callCount).toBe(1);
+			expect(harness.eventsOfType("agent_end").map((event) => event.willRetry)).toEqual([false]);
+			const last = harness.session.messages.at(-1);
+			expect(last?.role === "assistant" && last.errorMessage).toMatch(
+				/^429 try later\nNot retried: the server asked to wait 120 minutes \(limit: 30\)\.$/,
+			);
+		});
+
+		it("does not carry over to a later failure without a response", async () => {
+			const harness = await createHarness({
+				settings: { retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 } },
+			});
+			harnesses.push(harness);
+			const delays: number[] = [];
+			harness.session.subscribe((event) => {
+				if (event.type === "auto_retry_start") delays.push(event.delayMs);
+			});
+			harness.setResponses([
+				httpError(429, { "retry-after-ms": "40" }),
+				fauxAssistantMessage("", { stopReason: "error", errorMessage: "fetch failed" }),
+				fauxAssistantMessage("recovered"),
+			]);
+
+			await harness.session.prompt("test");
+
+			expect(delays[0]).toBeGreaterThan(20);
+			expect(delays[1]).toBe(2);
+			expect(harness.eventsOfType("auto_retry_end").at(-1)).toMatchObject({ success: true });
+		});
 	});
 
 	// Regression test for #9340.

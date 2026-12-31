@@ -44,6 +44,27 @@ function isRetryableProviderError(error: ProviderError): boolean {
 	);
 }
 
+/**
+ * The wait a response asks for in `retry-after-ms` or `retry-after` (seconds or a date), in milliseconds. A date counts
+ * from the response's own `date`, so a wrong local clock does not matter. Undefined without a usable value.
+ */
+export function parseRetryAfterMs(
+	header: (name: string) => string | null | undefined,
+	nowMs = Date.now(),
+): number | undefined {
+	const milliseconds = Number.parseFloat(header("retry-after-ms") ?? "");
+	if (Number.isFinite(milliseconds)) return Math.max(0, milliseconds);
+
+	const retryAfter = header("retry-after");
+	if (!retryAfter) return undefined;
+	const seconds = Number.parseFloat(retryAfter);
+	if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+	const date = Date.parse(retryAfter);
+	if (Number.isNaN(date)) return undefined;
+	const sentAt = Date.parse(header("date") ?? "");
+	return Math.max(0, date - (Number.isNaN(sentAt) ? nowMs : sentAt));
+}
+
 function validateServerRetryDelayMs(
 	delayMs: number,
 	maxRetryDelayMs: number | undefined,
@@ -59,18 +80,8 @@ function validateServerRetryDelayMs(
 }
 
 function getRetryDelayMs(error: ProviderError, retryIndex: number, maxRetryDelayMs: number | undefined): number {
-	const retryAfterMs = error.headers?.get("retry-after-ms");
-	if (retryAfterMs) {
-		const value = Number.parseFloat(retryAfterMs);
-		if (Number.isFinite(value)) return validateServerRetryDelayMs(value, maxRetryDelayMs, error.message);
-	}
-
-	const retryAfter = error.headers?.get("retry-after");
-	if (retryAfter) {
-		const seconds = Number.parseFloat(retryAfter);
-		const delayMs = Number.isNaN(seconds) ? Date.parse(retryAfter) - Date.now() : seconds * 1000;
-		if (Number.isFinite(delayMs)) return validateServerRetryDelayMs(delayMs, maxRetryDelayMs, error.message);
-	}
+	const requested = parseRetryAfterMs((name) => error.headers?.get(name));
+	if (requested !== undefined) return validateServerRetryDelayMs(requested, maxRetryDelayMs, error.message);
 
 	const exponentialDelay = Math.min(0.5 * 2 ** retryIndex, 8) * 1000;
 	return exponentialDelay * (1 - Math.random() * 0.25);

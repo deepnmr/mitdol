@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderResponse } from "../src/types.ts";
-import { retryProviderRequest } from "../src/utils/provider-retry.ts";
+import { parseRetryAfterMs, retryProviderRequest } from "../src/utils/provider-retry.ts";
 
 function providerError(status: number | undefined, headers?: Record<string, string>): Error {
 	return Object.assign(new Error(`Provider error: ${status}`), {
@@ -8,6 +8,27 @@ function providerError(status: number | undefined, headers?: Record<string, stri
 		headers: new Headers(headers),
 	});
 }
+
+describe("parseRetryAfterMs", () => {
+	const now = Date.parse("Wed, 21 Oct 2026 07:28:00 GMT");
+	const parse = (headers: Record<string, string>) => parseRetryAfterMs((name) => headers[name], now);
+
+	it.each([
+		[{ "retry-after": "30" }, 30_000],
+		[{ "retry-after": "1.5" }, 1500],
+		[{ "retry-after-ms": "250", "retry-after": "30" }, 250],
+		[{ "retry-after-ms": "soon", "retry-after": "30" }, 30_000],
+		[{ "retry-after": "Wed, 21 Oct 2026 07:29:00 GMT" }, 60_000],
+		// The server's clock is ten minutes ahead of the local one.
+		[{ "retry-after": "Wed, 21 Oct 2026 07:39:00 GMT", date: "Wed, 21 Oct 2026 07:38:00 GMT" }, 60_000],
+		[{ "retry-after": "Wed, 21 Oct 2026 07:00:00 GMT" }, 0],
+		[{ "retry-after": "-5" }, 0],
+		[{ "retry-after": "later" }, undefined],
+		[{}, undefined],
+	])("%j", (headers, expected) => {
+		expect(parse(headers)).toBe(expected);
+	});
+});
 
 describe("provider request retries", () => {
 	afterEach(() => {
