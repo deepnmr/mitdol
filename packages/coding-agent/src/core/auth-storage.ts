@@ -13,6 +13,7 @@ import { awaitsReplacement, repairAuthPermissions } from "../layers/auth-permiss
 import { collectCredentialText, parseCredentialFile, registerSecret } from "../layers/secrets.ts";
 import { raceWithAbortSignal } from "../utils/abort.ts";
 import { getFileRevision, normalizePath } from "../utils/paths.ts";
+import { replaceLinkedFile } from "../utils/replace-file.ts";
 import { clearConfigValueCacheEntry, isCommandConfigValue, resolveConfigValue } from "./resolve-config-value.ts";
 
 type AuthStorageData = Record<string, Credential>;
@@ -143,7 +144,7 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
 			const { result, next } = fn(current);
 			if (this.credentials && next !== undefined) collectCredentialText(next);
 			if (next !== undefined) {
-				writeFileSync(this.authPath, next, AUTH_FILE_WRITE_OPTIONS);
+				replaceLinkedFile(this.authPath, [next], AUTH_FILE_WRITE_OPTIONS);
 			}
 			return result;
 		} finally {
@@ -227,7 +228,7 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
 			throwIfCompromised();
 			options?.signal?.throwIfAborted();
 			if (next !== undefined) {
-				writeFileSync(this.authPath, next, AUTH_FILE_WRITE_OPTIONS);
+				replaceLinkedFile(this.authPath, [next], AUTH_FILE_WRITE_OPTIONS);
 			}
 			throwIfCompromised();
 			return result;

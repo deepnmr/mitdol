@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import {
+	accessSync,
 	closeSync,
 	constants,
 	fchmodSync,
@@ -43,6 +44,8 @@ export function replaceFile(path: string, chunks: Iterable<string>, options: Rep
 	if (existing?.isSymbolicLink()) {
 		throw Object.assign(new Error(`ELOOP: refusing to replace a symbolic link: ${path}`), { code: "ELOOP", path });
 	}
+	// A rename needs only the folder's permission. A file made read-only is still refused, as a write to it would be.
+	if (existing) accessSync(path, constants.W_OK);
 	const temporary = `${path}.${randomUUID()}.tmp`;
 	const fd = openSync(temporary, "wx", existing ? 0o600 : (options.mode ?? 0o666));
 	try {

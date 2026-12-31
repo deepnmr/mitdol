@@ -51,6 +51,16 @@ describe.skipIf(process.platform === "win32")("replaceFile", () => {
 		expect(statSync(path).ino).not.toBe(before);
 	});
 
+	it.skipIf(process.getuid?.() === 0)("refuses a read-only file", () => {
+		const path = join(dir, "file.json");
+		writeFileSync(path, "old", { mode: 0o400 });
+
+		expect(() => replaceFile(path, ["new"])).toThrow(/EACCES/);
+
+		expect(readFileSync(path, "utf8")).toBe("old");
+		expect(readdirSync(dir)).toEqual(["file.json"]);
+	});
+
 	it("keeps the old content when writing fails halfway", () => {
 		const path = join(dir, "file.json");
 		writeFileSync(path, "old content");
