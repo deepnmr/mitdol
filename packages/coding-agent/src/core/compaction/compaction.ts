@@ -9,6 +9,7 @@ import type { AgentMessage, StreamFn, ThinkingLevel } from "@earendil-works/pi-a
 import {
 	contentText,
 	getCurrentSystemMessage,
+	isContextOverflow,
 	normalizeContext,
 	type RetryCallbacks,
 	type RetryPolicy,
@@ -25,7 +26,6 @@ import type {
 } from "@earendil-works/pi-ai/compat";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import { estimateTextChars } from "@earendil-works/pi-ai/utils/estimate";
-import { convertToLlm } from "../messages.ts";
 import {
 	buildSessionProjection,
 	type CompactionEntry,
@@ -36,13 +36,19 @@ import {
 } from "../session-manager.ts";
 import { combineUsage } from "../usage-totals.ts";
 import {
+	createSummaryInput,
+	fitSummaryInput,
+	formatSummaryInput,
+	halveSummaryInput,
+	type SummaryInput,
+} from "./summary-input.ts";
+import {
 	computeFileLists,
 	createFileOps,
 	extractFileOpsFromMessage,
 	type FileOperations,
 	formatFileOperations,
 	SUMMARIZATION_SYSTEM_PROMPT,
-	serializeConversation,
 } from "./utils.ts";
 
 // ============================================================================
@@ -710,6 +716,36 @@ function buildSummarizationContext(promptText: string): TranscriptContext {
 	});
 }
 
+/**
+ * Request a summary of messages whose conversation text is fitted to the model's context window. When the provider still
+ * rejects the request as too long, it is sent once more with half of that text.
+ */
+async function completeFittedSummarization(
+	messages: AgentMessage[],
+	buildPrompt: (conversationText: string) => string,
+	model: Model<any>,
+	options: SimpleStreamOptions,
+	streamFn: StreamFn | undefined,
+	retry: RetryPolicy | undefined,
+	callbacks: RetryCallbacks | undefined,
+): Promise<AssistantMessage> {
+	const request = (input: SummaryInput): Promise<AssistantMessage> =>
+		completeSummarization(
+			model,
+			buildSummarizationContext(buildPrompt(formatSummaryInput(input))),
+			options,
+			streamFn,
+			retry,
+			callbacks,
+		);
+	const input = fitSummaryInput(createSummaryInput(messages), model.contextWindow, buildPrompt(""));
+	const response = await request(input);
+	// A summary that arrived is used even when the reported usage is above the window.
+	if (response.stopReason === "stop" || !isContextOverflow(response, model.contextWindow)) return response;
+	const halved = options.signal?.aborted ? undefined : halveSummaryInput(input);
+	return halved ? request(halved) : response;
+}
+
 /** Generate or update a conversation summary and return its provider usage. */
 export async function generateSummaryWithUsage(
 	currentMessages: AgentMessage[],
@@ -734,24 +770,16 @@ export async function generateSummaryWithUsage(
 		basePrompt = `${basePrompt}\n\nAdditional focus: ${customInstructions}`;
 	}
 
-	// Serialize conversation to text so model doesn't try to continue it
-	// Convert to LLM messages first (handles custom types like bashExecution, custom, etc.)
-	const llmMessages = convertToLlm(currentMessages);
-	const conversationText = serializeConversation(llmMessages);
-
-	// Build the prompt with conversation wrapped in tags
-	let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
-	if (previousSummary) {
-		promptText += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
-	}
-	promptText += basePrompt;
-
-	const completionOptions = createSummarizationOptions(model, apiKey, headers, env, signal, thinkingLevel, sessionId);
-
-	const response = await completeSummarization(
+	// The conversation goes in as text wrapped in tags so the model doesn't try to continue it
+	const previousSummaryText = previousSummary
+		? `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`
+		: "";
+	const response = await completeFittedSummarization(
+		currentMessages,
+		(conversationText) =>
+			`<conversation>\n${conversationText}\n</conversation>\n\n${previousSummaryText}${basePrompt}`,
 		model,
-		buildSummarizationContext(promptText),
-		completionOptions,
+		createSummarizationOptions(model, apiKey, headers, env, signal, thinkingLevel, sessionId),
 		streamFn,
 		retry,
 		callbacks,
@@ -1081,16 +1109,15 @@ async function generateTurnPrefixSummary(
 	sessionId?: string,
 	customInstructions?: string,
 ): Promise<{ text: string; usage: Usage }> {
-	const llmMessages = convertToLlm(messages);
-	const conversationText = serializeConversation(llmMessages);
-	let promptText = `# Conversation\n${conversationText}\n\n# Instructions\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
+	let instructions = TURN_PREFIX_SUMMARIZATION_PROMPT;
 	if (customInstructions) {
-		promptText = `${promptText}\n\nAdditional focus: ${customInstructions}`;
+		instructions = `${instructions}\n\nAdditional focus: ${customInstructions}`;
 	}
 
-	const response = await completeSummarization(
+	const response = await completeFittedSummarization(
+		messages,
+		(conversationText) => `# Conversation\n${conversationText}\n\n# Instructions\n${instructions}`,
 		model,
-		buildSummarizationContext(promptText),
 		createSummarizationOptions(model, apiKey, headers, env, signal, thinkingLevel, sessionId),
 		streamFn,
 		retry,
