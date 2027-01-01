@@ -20,6 +20,8 @@ import {
 } from "node:fs/promises";
 import { homedir, constants as osConstants, tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve, win32 } from "node:path";
+import type { Readable } from "node:stream";
+import { setImmediate } from "node:timers";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@earendil-works/chord/context";
 import { StreamDecoder } from "./decode.ts";
@@ -50,7 +52,12 @@ import { NodeFileWatcher, type NodeWatchOptions } from "./node-watch.ts";
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
+/** How long the pipes must stay silent after `exit` before the wait ends. */
 const EXIT_STDIO_GRACE_MS = 100;
+/** The longest wait after `exit`, however much a background process keeps writing. */
+const EXIT_STDIO_LIMIT_MS = 1000;
+/** More than a pipe and its stream can hold: after this much was read since `exit`, the command's own output is in. */
+const EXIT_STDIO_OWN_BYTES = 1024 * 1024;
 const SPILL_HIGH_WATER_MARK = 1024 * 1024;
 /** Largest single read of a `BinaryReader`, so a huge `length` allocates only as much as the file yields. */
 const BINARY_READ_CHUNK = 1024 * 1024;
@@ -357,21 +364,32 @@ function killProcessTree(pid: number): void {
 	}
 }
 
-function waitForChildProcess(
-	child: ChildProcess,
-	spillIsDraining: () => boolean,
-): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
+/** How a child ended, and whether its output was cut: a background process was still writing at the wait's limit. */
+type ChildEnd = { code: number | null; signal: NodeJS.Signals | null; outputCut: boolean };
+
+/**
+ * Wait for a child process to terminate without hanging on inherited stdio handles: a background process it started may
+ * keep its pipes open, so `close` may never come. After `exit` the wait ends once the pipes are silent for a moment, and
+ * at `EXIT_STDIO_LIMIT_MS` even if they are not. While the spill is draining the pipes are paused and may still hold the
+ * command's own output, so neither ends the wait then, unless the output read since `exit` is more than that could be.
+ *
+ * Pipes that are still open when the wait ends stay open, and what arrives on them is dropped (`discardOutput`).
+ */
+function waitForChildProcess(child: ChildProcess, spillIsDraining: () => boolean): Promise<ChildEnd> {
 	return new Promise((resolvePromise, reject) => {
 		let settled = false;
 		let exited = false;
 		let exitCode: number | null = null;
 		let exitSignal: NodeJS.Signals | null = null;
-		let postExitTimer: ReturnType<typeof setTimeout> | undefined;
+		let bytesAfterExit = 0;
+		let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+		let limitTimer: ReturnType<typeof setTimeout> | undefined;
 		let stdoutEnded = child.stdout === null;
 		let stderrEnded = child.stderr === null;
 
 		const cleanup = (): void => {
-			if (postExitTimer) clearTimeout(postExitTimer);
+			clearTimeout(silenceTimer);
+			clearTimeout(limitTimer);
 			child.removeListener("error", onError);
 			child.removeListener("exit", onExit);
 			child.removeListener("close", onClose);
@@ -380,26 +398,43 @@ function waitForChildProcess(
 			child.stdout?.removeListener("data", onData);
 			child.stderr?.removeListener("data", onData);
 		};
-		const finalize = (): void => {
+		const finalize = (outputCut: boolean): void => {
 			if (settled) return;
 			settled = true;
 			cleanup();
-			child.stdout?.destroy();
-			child.stderr?.destroy();
-			resolvePromise({ code: exitCode, signal: exitSignal });
+			if (child.stdout) discardOutput(child.stdout);
+			if (child.stderr) discardOutput(child.stderr);
+			resolvePromise({ code: exitCode, signal: exitSignal, outputCut });
 		};
 		const maybeFinalizeAfterExit = (): void => {
-			if (exited && stdoutEnded && stderrEnded) finalize();
+			if (exited && stdoutEnded && stderrEnded) finalize(false);
 		};
-		const armIdleTimer = (): void => {
-			if (postExitTimer) clearTimeout(postExitTimer);
-			postExitTimer = setTimeout(() => {
-				if (spillIsDraining()) armIdleTimer();
-				else finalize();
+		// A timer that is late because the event loop was busy fires before the pipes are read again. The command's own
+		// output may still be in them, so they get one turn of the loop first.
+		const restartSilenceTimer = (): void => {
+			clearTimeout(silenceTimer);
+			const timer = setTimeout(() => {
+				setImmediate(() => {
+					if (settled || silenceTimer !== timer) return;
+					if (spillIsDraining()) restartSilenceTimer();
+					else finalize(false);
+				});
 			}, EXIT_STDIO_GRACE_MS);
+			silenceTimer = timer;
 		};
-		const onData = (): void => {
-			if (exited && !settled) armIdleTimer();
+		const startLimitTimer = (delayMs: number): void => {
+			limitTimer = setTimeout(() => {
+				setImmediate(() => {
+					if (settled) return;
+					if (spillIsDraining() && bytesAfterExit < EXIT_STDIO_OWN_BYTES) startLimitTimer(EXIT_STDIO_GRACE_MS);
+					else finalize(true);
+				});
+			}, delayMs);
+		};
+		const onData = (chunk: Uint8Array): void => {
+			if (!exited) return;
+			bytesAfterExit += chunk.length;
+			restartSilenceTimer();
 		};
 		const onStdoutEnd = (): void => {
 			stdoutEnded = true;
@@ -420,12 +455,14 @@ function waitForChildProcess(
 			exitCode = code;
 			exitSignal = signal;
 			maybeFinalizeAfterExit();
-			if (!settled) armIdleTimer();
+			if (settled) return;
+			restartSilenceTimer();
+			startLimitTimer(EXIT_STDIO_LIMIT_MS);
 		};
 		const onClose = (code: number | null, signal: NodeJS.Signals | null): void => {
 			exitCode = code;
 			exitSignal = signal;
-			finalize();
+			finalize(false);
 		};
 
 		child.stdout?.once("end", onStdoutEnd);
@@ -436,6 +473,19 @@ function waitForChildProcess(
 		child.once("exit", onExit);
 		child.once("close", onClose);
 	});
+}
+
+/**
+ * Drop everything that still arrives on a child's output pipe. Closing the pipe instead would end a background process
+ * at its next write (SIGPIPE), and leaving it unread would block that process once the pipe is full. The pipe no longer
+ * keeps this process alive.
+ */
+function discardOutput(stream: Readable & { unref?: () => void }): void {
+	if (stream.destroyed || stream.readableEnded) return;
+	stream.removeAllListeners("data");
+	stream.on("error", () => {});
+	stream.resume();
+	stream.unref?.();
 }
 
 /** Strict LF reader; Node readline does not report whether its final line was newline-terminated. */
@@ -932,7 +982,7 @@ export class NodeExecutionEnv implements ExecutionEnv {
 					spillStart !== undefined &&
 					(spillStream === undefined || spillBackpressured),
 			).then(
-				async ({ code, signal: exitSignal }) => {
+				async ({ code, signal: exitSignal, outputCut }) => {
 					await finishSpill();
 					emit(stdoutDecoder.decode(), "stdout");
 					emit(stderrDecoder.decode(), "stderr");
@@ -961,7 +1011,13 @@ export class NodeExecutionEnv implements ExecutionEnv {
 						settle(err(spillError));
 						return;
 					}
-					settle(ok({ exitCode, ...(spillPath === undefined ? {} : { spillPath }) }));
+					settle(
+						ok({
+							exitCode,
+							...(spillPath === undefined ? {} : { spillPath }),
+							...(outputCut ? { outputCut } : {}),
+						}),
+					);
 				},
 				(error: Error) => settle(err(new ExecutionError("spawn_error", error.message, error))),
 			);

@@ -379,6 +379,8 @@ export interface ShellExecResult {
 	exitCode: number;
 	/** Temporary file holding the complete raw output, when the spill thresholds were exceeded. */
 	spillPath?: string;
+	/** The command exited, but a background process it started was still writing: the output stops mid-way. */
+	outputCut?: boolean;
 }
 
 export interface ShellExecOptions {

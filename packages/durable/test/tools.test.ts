@@ -740,6 +740,17 @@ describe("durable tools", () => {
 			expect(slow.error.message).toBe("Command timed out after 0.01 seconds");
 		});
 
+		it("says so when a background process was still writing at the end of the call", async () => {
+			class CutOutputEnv extends NodeExecutionEnv {
+				override async exec(): Promise<Result<ShellExecResult, ExecutionError>> {
+					return { ok: true, value: { exitCode: 0, outputCut: true } };
+				}
+			}
+			const env = new CutOutputEnv({ cwd: createTempDir() });
+			const result = await run(createBashTool(), { command: "anything" }, env);
+			expect(result.reported).toMatchObject([{ severity: "info", code: "output_cut" }]);
+		});
+
 		// Regression test for https://github.com/earendil-works/pi/issues/11613
 		it("gives the shell's exit code on a timeout that hit after the shell exited", async () => {
 			const env = new ExitedBeforeTimeoutEnv({ cwd: createTempDir() });

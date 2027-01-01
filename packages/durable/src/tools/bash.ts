@@ -168,6 +168,11 @@ async function runCommand(
 		if (result.error.code === "aborted") throw new Error("Command aborted");
 		throw result.error;
 	}
+	if (result.value.outputCut) {
+		const message =
+			"The shell exited, but a background process it started was still writing. Its later output is not shown; the process keeps running. Redirect its output to a file to read all of it.";
+		api.diagnostic({ severity: "info", code: "output_cut", message });
+	}
 	const exitCode = result.value.exitCode;
 	const output = await programOutput(env, spillPath, api, context);
 	const structuredOutput: ShellStructuredOutput = {
