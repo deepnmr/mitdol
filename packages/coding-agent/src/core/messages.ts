@@ -6,7 +6,7 @@
  */
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { ImageContent, Message, TextContent } from "@earendil-works/pi-ai";
+import { type ImageContent, type Message, omitRefusedInput, type TextContent } from "@earendil-works/pi-ai";
 
 export const COMPACTION_SUMMARY_PREFIX = `The conversation history before this point was compacted into the following summary:
 
@@ -153,9 +153,12 @@ export function createCustomMessage(
  * - Agent's transormToLlm option (for prompt calls and queued messages)
  * - Compaction's generateSummary (for summarization)
  * - Custom extensions and tools
+ *
+ * Input a provider's content policy refused is left out here, where summaries and extension messages can still be told
+ * from what the user wrote.
  */
 export function convertToLlm(messages: AgentMessage[]): Message[] {
-	return messages
+	return omitRefusedInput(messages)
 		.map((m): Message | undefined => {
 			switch (m.role) {
 				case "bashExecution":

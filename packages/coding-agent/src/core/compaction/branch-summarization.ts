@@ -7,7 +7,7 @@
 
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { RetryCallbacks, RetryPolicy } from "@earendil-works/pi-ai";
-import { normalizeContext } from "@earendil-works/pi-ai";
+import { normalizeContext, replaceRefusedInput } from "@earendil-works/pi-ai";
 import type { Model, SimpleStreamOptions, Usage } from "@earendil-works/pi-ai/compat";
 import {
 	convertToLlm,
@@ -164,8 +164,6 @@ export function collectEntriesForBranchSummary(
 function getMessageFromEntry(entry: SessionEntry, edit?: ContextEditEntry): AgentMessage | undefined {
 	switch (entry.type) {
 		case "message":
-			// Skip tool results - context is in assistant's tool call
-			if (entry.message.role === "toolResult") return undefined;
 			return edit ? projectContextEntry(entry, edit)[0] : entry.message;
 
 		case "custom_message":
@@ -230,11 +228,18 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 		if (entry.type === "context_edit") edits.set(entry.targetId, entry);
 	}
 
-	// Second pass: walk from newest to oldest, adding messages until token budget
-	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i];
+	const candidates = entries.flatMap((entry) => {
 		const message = getMessageFromEntry(entry, edits.get(entry.id));
-		if (!message) continue;
+		return message ? [{ entry, message }] : [];
+	});
+	const sent = replaceRefusedInput(candidates.map((candidate) => candidate.message));
+
+	// Second pass: walk from newest to oldest, adding messages until token budget
+	for (let i = candidates.length - 1; i >= 0; i--) {
+		const { entry } = candidates[i];
+		const message = sent[i];
+		// Skip tool results - context is in assistant's tool call
+		if (!message || message.role === "toolResult") continue;
 
 		// Extract file ops from assistant messages (tool calls)
 		extractFileOpsFromMessage(message, fileOps);

@@ -1177,7 +1177,9 @@ export class AgentSession {
 		const projection = this._createBoundaryPreviewManager(drafts).buildSessionProjection();
 		const pendingMessages = this._getPendingBoundaryMessages();
 		const llmMessages = convertToLlm(projection.messages);
-		const finalRole = llmMessages[llmMessages.length - 1]?.role;
+		// A refused response is not in llmMessages, yet it ends the context like any other response.
+		const last = projection.messages.findLast((m) => m.role !== "bashExecution" || !m.excludeFromContext);
+		const finalRole = last?.role;
 		const hasNonSystemContext = llmMessages.some((message) => message.role !== "system");
 		const contextCanContinue = hasNonSystemContext && finalRole !== "assistant";
 		const pendingCustomContext = this._pendingCustomMessages.length > 0;

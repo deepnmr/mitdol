@@ -11,6 +11,7 @@ import {
 	getCurrentSystemMessage,
 	isContextOverflow,
 	normalizeContext,
+	replaceRefusedInput,
 	type RetryCallbacks,
 	type RetryPolicy,
 	retryAssistantCall,
@@ -100,13 +101,19 @@ function extractFileOperations(
 // ============================================================================
 
 /**
- * Extract AgentMessage from an entry if it produces one.
- * Returns undefined for entries that don't contribute to LLM context.
+ * The messages each entry contributes to a summary, by entry index. Refused input is found over all entries, because the
+ * refusal can lie behind the cut that separates what is summarized from what is kept.
  */
-function getMessagesFromProjectedEntryForCompaction(entry: ProjectedSessionEntry): AgentMessage[] {
-	if (entry.sourceEntry.type === "compaction") return [];
-	// System messages are prompt state, not conversation; the compaction entry carries their replay.
-	return entry.messages.filter((message) => message.role !== "system");
+function getMessagesForSummary(entries: readonly ProjectedSessionEntry[]): AgentMessage[][] {
+	const sent = replaceRefusedInput(entries.flatMap((entry) => entry.messages));
+	let next = 0;
+	return entries.map((entry) => {
+		const messages = sent.slice(next, next + entry.messages.length);
+		next += entry.messages.length;
+		if (entry.sourceEntry.type === "compaction") return [];
+		// System messages are prompt state, not conversation; the compaction entry carries their replay.
+		return messages.filter((message) => message !== undefined && message.role !== "system");
+	});
 }
 
 /** Result from compact() - SessionManager adds uuid/parentUuid when saving */
@@ -926,13 +933,10 @@ export function prepareCompaction(
 	const firstKeptEntryId = firstKeptEntry.id;
 	const historyEnd = cutPoint.isSplitTurn ? cutPoint.turnStartIndex : cutPoint.firstKeptEntryIndex;
 
-	const messagesToSummarize = projectedEntries
-		.slice(boundaryStart, historyEnd)
-		.flatMap(getMessagesFromProjectedEntryForCompaction);
+	const messagesByEntry = getMessagesForSummary(projectedEntries);
+	const messagesToSummarize = messagesByEntry.slice(boundaryStart, historyEnd).flat();
 	const turnPrefixMessages = cutPoint.isSplitTurn
-		? projectedEntries
-				.slice(cutPoint.turnStartIndex, cutPoint.firstKeptEntryIndex)
-				.flatMap(getMessagesFromProjectedEntryForCompaction)
+		? messagesByEntry.slice(cutPoint.turnStartIndex, cutPoint.firstKeptEntryIndex).flat()
 		: [];
 
 	if (messagesToSummarize.length === 0 && turnPrefixMessages.length === 0) return undefined;

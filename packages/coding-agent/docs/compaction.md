@@ -22,6 +22,8 @@ Pi has two summarization mechanisms:
 
 Both use closely related structured formats and track file operations cumulatively. Summarization requests disable prompt-cache writes because these one-off prompts are unlikely to be reused.
 
+Input that a provider's content policy refused is left out of summaries, and of later requests: the user messages since the model last answered, and the content of tool results among them. Sent again, it would get the next request refused as well. The session and `/tree` still show it.
+
 ## Compaction
 
 ### When It Triggers
