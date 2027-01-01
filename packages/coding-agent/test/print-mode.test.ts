@@ -140,6 +140,22 @@ describe("runPrintMode", () => {
 		expect(session.extensionRunner.emit).toHaveBeenCalledWith({ type: "session_shutdown", reason: "quit" });
 	});
 
+	it.each(["error", "aborted"] as const)("returns non-zero in json mode on stop reason %s", async (stopReason) => {
+		const runtimeHost = createRuntimeHost(
+			createAssistantMessage({ stopReason, errorMessage: "The model refused to complete the request" }),
+		);
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const exitCode = await runPrintMode(runtimeHost as unknown as Parameters<typeof runPrintMode>[0], {
+			mode: "json",
+			messages: ["hello"],
+		});
+
+		expect(exitCode).toBe(1);
+		// The reason is in the event stream; stderr stays free for diagnostics.
+		expect(errorSpy).not.toHaveBeenCalled();
+	});
+
 	// #10799
 	it("warns on stderr and returns non-zero when the response was truncated", async () => {
 		const runtimeHost = createRuntimeHost(createAssistantMessage({ stopReason: "length" }));

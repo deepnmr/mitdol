@@ -6,7 +6,7 @@ JSON mode emits structured progress for one invocation:
 pi --mode json "Review this repository"
 ```
 
-Pi writes one session header followed by session events, then exits after the supplied prompts finish. RPC mode emits the same session-event shapes but has no session header because it is a bidirectional, long-lived protocol. See [RPC Mode](rpc.md).
+Pi writes one session header followed by session events, then exits after the supplied prompts finish. The exit status is `1` when the last response failed, was refused by the provider, or was aborted; its `message_end` event has the reason in `stopReason` and `errorMessage`. RPC mode emits the same session-event shapes but has no session header because it is a bidirectional, long-lived protocol. See [RPC Mode](rpc.md).
 
 This page is the canonical reference for events shared by JSON and RPC mode. Message values use the [shared message types](message-types.md).
 

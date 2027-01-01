@@ -152,15 +152,17 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 			await session.prompt(message);
 		}
 
-		if (mode === "text") {
-			const state = session.state;
-			const lastMessage = state.messages[state.messages.length - 1];
+		const state = session.state;
+		const lastMessage = state.messages[state.messages.length - 1];
 
-			if (lastMessage?.role === "assistant") {
-				const assistantMsg = lastMessage as AssistantMessage;
-				if (assistantMsg.stopReason === "error" || assistantMsg.stopReason === "aborted") {
+		if (lastMessage?.role === "assistant") {
+			const assistantMsg = lastMessage as AssistantMessage;
+			const failed = assistantMsg.stopReason === "error" || assistantMsg.stopReason === "aborted";
+			if (failed) exitCode = 1;
+			// In JSON mode the events already carry the error and the text.
+			if (mode === "text") {
+				if (failed) {
 					console.error(redactSecrets(assistantMsg.errorMessage || `Request ${assistantMsg.stopReason}`));
-					exitCode = 1;
 				} else {
 					for (const content of assistantMsg.content) {
 						if (content.type === "text") {
