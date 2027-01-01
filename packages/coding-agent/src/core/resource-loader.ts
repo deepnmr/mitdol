@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { detectCapabilities, getTerminalColorMode, type TerminalColorMode } from "@earendil-works/pi-tui";
 import chalk from "chalk";
@@ -24,7 +25,7 @@ import type {
 	InlineExtension,
 	LoadExtensionsResult,
 } from "./extensions/types.ts";
-import { findGitPaths } from "./footer-data-provider.ts";
+import { findGitPaths, type GitPaths } from "./footer-data-provider.ts";
 import {
 	DefaultPackageManager,
 	type PackageCommandOutput,
@@ -188,7 +189,8 @@ export interface ResourceLoader {
 	getSkills(): { skills: Skill[]; diagnostics: ResourceDiagnostic[] };
 	getPrompts(): { prompts: PromptTemplate[]; diagnostics: ResourceDiagnostic[] };
 	getThemes(): { themes: Theme[]; diagnostics: ResourceDiagnostic[] };
-	getAgentsFiles(): { agentsFiles: Array<{ path: string; content: string }> };
+	/** `diagnostics` names the instruction files that were found but not loaded. */
+	getAgentsFiles(): { agentsFiles: Array<{ path: string; content: string }>; diagnostics?: ResourceDiagnostic[] };
 	getSystemPrompt(): string | undefined;
 	getSystemPromptSource(): { path: string } | undefined;
 	getAppendSystemPrompt(): string[];
@@ -214,18 +216,37 @@ function resolvePromptInput(input: string | undefined, description: string): str
 	return input;
 }
 
-function loadContextFileFromDir(dir: string): { path: string; content: string } | null {
+/**
+ * The instruction file of `dir`. Instructions go to the model unasked, and a repository can hold a link to any file of
+ * the user, so a file that really lies outside `roots` is not read: it is reported and the next name is tried. Without
+ * `roots` the file is the user's own and may link to anywhere.
+ */
+function loadContextFileFromDir(
+	dir: string,
+	roots: readonly string[] | undefined,
+	diagnostics: ResourceDiagnostic[],
+): { path: string; content: string } | null {
 	const candidates = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
 	for (const filename of candidates) {
 		const filePath = join(dir, filename);
 		if (existsSync(filePath)) {
 			try {
-				if (!statSync(filePath).isFile()) {
+				const realPath = realpathSync(filePath);
+				if (!statSync(realPath).isFile()) {
+					continue;
+				}
+				if (roots && !roots.some((root) => isPathWithin(root, realPath))) {
+					// A file system that ignores case finds AGENTS.md under both spellings.
+					const reported = diagnostics.some((each) => each.path?.toLowerCase() === filePath.toLowerCase());
+					if (!reported) {
+						const message = `Instruction file ${filePath} was not loaded: it links to ${realPath}, outside its project.`;
+						diagnostics.push({ type: "warning", message, path: filePath });
+					}
 					continue;
 				}
 				return {
 					path: filePath,
-					content: stripBom(readFileSync(filePath, "utf-8")),
+					content: stripBom(readFileSync(realPath, "utf-8")),
 				};
 			} catch (error) {
 				console.error(chalk.yellow(`Warning: Could not read ${filePath}: ${error}`));
@@ -233,6 +254,42 @@ function loadContextFileFromDir(dir: string): { path: string; content: string } 
 		}
 	}
 	return null;
+}
+
+/**
+ * The real folders the instruction file of `dir` must lie in: the git checkout around `dir`, and for a linked worktree
+ * also the main one. Outside a checkout only `dir` itself counts, also when the checkout holds the home folder (dotfiles
+ * kept in git), which says nothing about what lies below it. Undefined for the user's own folders, the home folder and
+ * the agent folder.
+ */
+function getContextFileRoots(dir: string, agentDir: string): string[] | undefined {
+	const realDir = canonicalizePath(dir);
+	const home = canonicalizePath(homedir());
+	if (pathsEqual(realDir, home) || pathsEqual(realDir, canonicalizePath(agentDir))) return undefined;
+	const gitPaths = findGitPaths(realDir);
+	if (!gitPaths || isPathWithin(gitPaths.repoDir, home)) return [realDir];
+	const mainCheckout = findMainCheckout(gitPaths);
+	if (!mainCheckout || isPathWithin(mainCheckout, home)) return [gitPaths.repoDir];
+	return [gitPaths.repoDir, mainCheckout];
+}
+
+/**
+ * The main checkout of a linked worktree. A `.git` file can name any repository, so the worktree must be registered
+ * there: its git folder lies in the repository's `worktrees` and names the worktree in turn.
+ */
+function findMainCheckout(gitPaths: GitPaths): string | undefined {
+	const commonGitDir = canonicalizePath(gitPaths.commonGitDir);
+	const worktreeGitDir = canonicalizePath(dirname(gitPaths.headPath));
+	if (!pathsEqual(dirname(worktreeGitDir), join(commonGitDir, "worktrees"))) return undefined;
+	const mainCheckout = dirname(commonGitDir);
+	if (!pathsEqual(join(mainCheckout, ".git"), commonGitDir)) return undefined;
+	try {
+		const registered = resolve(worktreeGitDir, readFileSync(join(worktreeGitDir, "gitdir"), "utf-8").trim());
+		const worktreeGitFile = canonicalizePath(join(gitPaths.repoDir, ".git"));
+		return pathsEqual(canonicalizePath(registered), worktreeGitFile) ? mainCheckout : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -244,7 +301,7 @@ function loadContextFileFromDir(dir: string): { path: string; content: string } 
  * file's `gitdir:` target in realpath form while cwd may still be symlinked
  * (macOS `/tmp` -> `/private/tmp`).
  */
-function findShadowedContextFile(cwd: string): string | undefined {
+function findShadowedContextFile(cwd: string, agentDir: string): string | undefined {
 	const gitPaths = findGitPaths(cwd);
 	if (!gitPaths) return undefined;
 	const commonGitDir = canonicalizePath(gitPaths.commonGitDir);
@@ -258,24 +315,36 @@ function findShadowedContextFile(cwd: string): string | undefined {
 	// `proj/main`) it is just the directory holding `.bare`, which tracks nothing; a
 	// submodule's gitdir has no `commondir`, so it lands under `.git/modules`.
 	if (!pathsEqual(canonicalizePath(join(mainRepoRoot, ".git")), commonGitDir)) return undefined;
-	const worktreeContextFile = loadContextFileFromDir(worktreeRoot);
+	// The walk over the folders reports what is not loaded.
+	const worktreeContextFile = loadContextFileFromDir(worktreeRoot, getContextFileRoots(worktreeRoot, agentDir), []);
 	return worktreeContextFile ? join(mainRepoRoot, basename(worktreeContextFile.path)) : undefined;
 }
 
+/** The instruction files for `cwd`: the user's global one, then those of the folders from the root down to `cwd`. */
 export function loadProjectContextFiles(options: {
 	cwd: string;
 	agentDir: string;
 }): Array<{ path: string; content: string }> {
+	const { agentsFiles, diagnostics } = loadContextFiles(options);
+	for (const diagnostic of diagnostics) console.error(chalk.yellow(`Warning: ${diagnostic.message}`));
+	return agentsFiles;
+}
+
+function loadContextFiles(options: { cwd: string; agentDir: string }): {
+	agentsFiles: Array<{ path: string; content: string }>;
+	diagnostics: ResourceDiagnostic[];
+} {
 	const resolvedCwd = resolvePath(options.cwd);
 	const resolvedAgentDir = resolvePath(options.agentDir);
 
 	const contextFiles: Array<{ path: string; content: string }> = [];
+	const diagnostics: ResourceDiagnostic[] = [];
 	// Keyed by real path and platform casing: the agent dir can name an ancestor's
 	// file through a symlink or, on Windows, in different casing (`C:\Temp\demo`
 	// vs `C:\Temp\Demo`), and the same file must be injected only once.
 	const seenPathKeys = new Set<string>();
 
-	const globalContext = loadContextFileFromDir(resolvedAgentDir);
+	const globalContext = loadContextFileFromDir(resolvedAgentDir, undefined, diagnostics);
 	if (globalContext) {
 		contextFiles.push(globalContext);
 		seenPathKeys.add(getResourcePathKey(globalContext.path));
@@ -283,11 +352,14 @@ export function loadProjectContextFiles(options: {
 
 	const ancestorContextFiles: Array<{ path: string; content: string }> = [];
 
-	const shadowedContextFile = findShadowedContextFile(resolvedCwd);
+	const shadowedContextFile = findShadowedContextFile(resolvedCwd, resolvedAgentDir);
+	// A link to the global file names nothing that is not loaded already.
+	const globalRoots = globalContext ? [canonicalizePath(globalContext.path)] : [];
 	let currentDir = resolvedCwd;
 
 	while (true) {
-		const contextFile = loadContextFileFromDir(currentDir);
+		const roots = getContextFileRoots(currentDir, resolvedAgentDir);
+		const contextFile = loadContextFileFromDir(currentDir, roots && [...roots, ...globalRoots], diagnostics);
 		// Compare the directory's real path, not the file's: a worktree AGENTS.md that
 		// symlinks to the main repo's file resolves to the shadowed path itself.
 		const isShadowed =
@@ -309,7 +381,7 @@ export function loadProjectContextFiles(options: {
 
 	contextFiles.push(...ancestorContextFiles);
 
-	return contextFiles;
+	return { agentsFiles: contextFiles, diagnostics };
 }
 
 export interface DefaultResourceLoaderOptions {
@@ -402,6 +474,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 	private themes: Theme[];
 	private themeDiagnostics: ResourceDiagnostic[];
 	private agentsFiles: Array<{ path: string; content: string }>;
+	private agentsFilesDiagnostics: ResourceDiagnostic[];
 	private systemPrompt?: string;
 	private systemPromptSourcePath?: string;
 	private appendSystemPrompt: string[];
@@ -459,6 +532,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 		this.themes = [];
 		this.themeDiagnostics = [];
 		this.agentsFiles = [];
+		this.agentsFilesDiagnostics = [];
 		this.appendSystemPrompt = [];
 		this.appendSystemPromptSourcePaths = [];
 		this.lastSkillPaths = [];
@@ -487,8 +561,8 @@ export class DefaultResourceLoader implements ResourceLoader {
 		return { themes: this.themes, diagnostics: this.themeDiagnostics };
 	}
 
-	getAgentsFiles(): { agentsFiles: Array<{ path: string; content: string }> } {
-		return { agentsFiles: this.agentsFiles };
+	getAgentsFiles(): { agentsFiles: Array<{ path: string; content: string }>; diagnostics: ResourceDiagnostic[] } {
+		return { agentsFiles: this.agentsFiles, diagnostics: this.agentsFilesDiagnostics };
 	}
 
 	getSystemPrompt(): string | undefined {
@@ -692,14 +766,10 @@ export class DefaultResourceLoader implements ResourceLoader {
 			}
 		}
 
-		const agentsFiles = {
-			agentsFiles: this.noContextFiles
-				? []
-				: loadProjectContextFiles({
-						cwd: this.cwd,
-						agentDir: this.agentDir,
-					}),
-		};
+		const { diagnostics: agentsFilesDiagnostics, ...agentsFiles } = this.noContextFiles
+			? { agentsFiles: [], diagnostics: [] }
+			: loadContextFiles({ cwd: this.cwd, agentDir: this.agentDir });
+		this.agentsFilesDiagnostics = agentsFilesDiagnostics;
 		const resolvedAgentsFiles = this.agentsFilesOverride ? this.agentsFilesOverride(agentsFiles) : agentsFiles;
 		this.agentsFiles = resolvedAgentsFiles.agentsFiles;
 

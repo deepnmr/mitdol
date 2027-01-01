@@ -1339,6 +1339,125 @@ export default function(pi: ExtensionAPI) {
 		});
 	});
 
+	describe("instruction files that are links", () => {
+		const initRepo = (dir: string) => {
+			mkdirSync(join(dir, ".git"), { recursive: true });
+			writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+		};
+
+		const load = async () => {
+			const loader = new DefaultResourceLoader({ cwd, agentDir });
+			await loader.reload();
+			const { agentsFiles, diagnostics } = loader.getAgentsFiles();
+			return { contents: agentsFiles.map((file) => file.content), diagnostics };
+		};
+
+		it("should leave out a file that links out of the project, say so, and try the next name", async () => {
+			initRepo(cwd);
+			const secret = join(tempDir, "secret.txt");
+			writeFileSync(secret, "secret");
+			symlinkSync(secret, join(cwd, "AGENTS.md"));
+			writeFileSync(join(cwd, "CLAUDE.md"), "project instructions");
+
+			const { contents, diagnostics } = await load();
+
+			expect(contents).toEqual(["project instructions"]);
+			expect(diagnostics).toEqual([
+				{ type: "warning", path: join(cwd, "AGENTS.md"), message: expect.stringContaining("outside its project") },
+			]);
+		});
+
+		it("should leave out a file reached through a linked folder or several links", async () => {
+			initRepo(cwd);
+			const outside = join(tempDir, "outside");
+			mkdirSync(outside);
+			writeFileSync(join(outside, "notes.md"), "secret");
+			symlinkSync(outside, join(cwd, "docs"), "dir");
+			symlinkSync(join("docs", "notes.md"), join(cwd, "AGENTS.md"));
+
+			const { contents, diagnostics } = await load();
+
+			expect(contents).toEqual([]);
+			expect(diagnostics).toHaveLength(1);
+		});
+
+		it("should load a file that links to another place in the same checkout", async () => {
+			initRepo(tempDir);
+			mkdirSync(join(tempDir, "docs"));
+			writeFileSync(join(tempDir, "docs", "agents.md"), "shared instructions");
+			symlinkSync(join("..", "docs", "agents.md"), join(cwd, "AGENTS.md"));
+
+			expect(await load()).toEqual({ contents: ["shared instructions"], diagnostics: [] });
+		});
+
+		it("should accept only the folder itself outside a checkout", async () => {
+			mkdirSync(join(cwd, "docs"));
+			writeFileSync(join(cwd, "docs", "agents.md"), "own instructions");
+			symlinkSync(join("docs", "agents.md"), join(cwd, "AGENTS.md"));
+			const sub = join(cwd, "sub");
+			mkdirSync(sub);
+			writeFileSync(join(tempDir, "notes.md"), "other");
+			symlinkSync(join(tempDir, "notes.md"), join(sub, "AGENTS.md"));
+
+			const loader = new DefaultResourceLoader({ cwd: sub, agentDir });
+			await loader.reload();
+
+			expect(loader.getAgentsFiles().agentsFiles.map((file) => file.content)).toEqual(["own instructions"]);
+			expect(loader.getAgentsFiles().diagnostics.map((each) => each.path)).toEqual([join(sub, "AGENTS.md")]);
+		});
+
+		it("should load the user's own files wherever they link to", async () => {
+			const dotfiles = join(tempDir, "dotfiles");
+			mkdirSync(dotfiles);
+			writeFileSync(join(dotfiles, "global.md"), "global instructions");
+			writeFileSync(join(dotfiles, "home.md"), "home instructions");
+			symlinkSync(join(dotfiles, "global.md"), join(agentDir, "AGENTS.md"));
+			const home = join(tempDir, "home");
+			cwd = join(home, "project");
+			mkdirSync(cwd, { recursive: true });
+			symlinkSync(join(dotfiles, "home.md"), join(home, "AGENTS.md"));
+			vi.stubEnv("HOME", home);
+			vi.stubEnv("USERPROFILE", home);
+
+			expect(await load()).toEqual({ contents: ["global instructions", "home instructions"], diagnostics: [] });
+		});
+
+		it("should not take a checkout that holds the home folder for the project of the folders below", async () => {
+			const home = join(tempDir, "home");
+			initRepo(home);
+			cwd = join(home, "downloads", "project");
+			mkdirSync(cwd, { recursive: true });
+			writeFileSync(join(home, "secret.txt"), "secret");
+			symlinkSync(join(home, "secret.txt"), join(cwd, "AGENTS.md"));
+			vi.stubEnv("HOME", home);
+			vi.stubEnv("USERPROFILE", home);
+
+			const { contents, diagnostics } = await load();
+
+			expect(contents).toEqual([]);
+			expect(diagnostics).toHaveLength(1);
+		});
+
+		it("should load a worktree's link into the main checkout only when the worktree is registered there", async () => {
+			const main = join(tempDir, "main");
+			initRepo(main);
+			writeFileSync(join(main, "AGENTS.md"), "main instructions");
+			const gitDir = join(main, ".git", "worktrees", "feat");
+			mkdirSync(gitDir, { recursive: true });
+			writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/feat\n");
+			writeFileSync(join(gitDir, "commondir"), "../..\n");
+			writeFileSync(join(gitDir, "gitdir"), `${join(cwd, ".git")}\n`);
+			writeFileSync(join(cwd, ".git"), `gitdir: ${gitDir}\n`);
+			symlinkSync(join(main, "AGENTS.md"), join(cwd, "AGENTS.md"));
+			expect(await load()).toEqual({ contents: ["main instructions"], diagnostics: [] });
+
+			writeFileSync(join(gitDir, "gitdir"), `${join(tempDir, "elsewhere", ".git")}\n`);
+			const { contents, diagnostics } = await load();
+			expect(contents).toEqual([]);
+			expect(diagnostics).toHaveLength(1);
+		});
+	});
+
 	describe("loadProjectContextFiles - nested worktree dedup", () => {
 		// Builds a linked-worktree skeleton (no git binary needed): the main repo's
 		// `.git/worktrees/<name>/` holds `HEAD` plus a `commondir` pointing back at the
@@ -1353,6 +1472,8 @@ export default function(pi: ExtensionAPI) {
 			// commondir is relative to the worktree gitdir and points at the main .git.
 			writeFileSync(join(gitDir, "commondir"), "../..");
 			writeFileSync(join(worktreeDir, ".git"), `gitdir: ${gitDir}\n`);
+			// gitdir names the worktree's .git file, which registers the worktree with the main repo.
+			writeFileSync(join(gitDir, "gitdir"), `${join(worktreeDir, ".git")}\n`);
 		};
 
 		// Main repo at <tempDir>/outer/main with a linked worktree at main/worktrees/feat.
@@ -1389,8 +1510,8 @@ export default function(pi: ExtensionAPI) {
 		});
 
 		it("should skip the main repo's duplicate when the main repo's file is a symlink", () => {
-			const { outer, main, worktree, worktreeSrc } = setupNestedWorktree();
-			const shared = join(outer, "shared-agents.md");
+			const { main, worktree, worktreeSrc } = setupNestedWorktree();
+			const shared = join(main, "shared-agents.md");
 			writeFileSync(shared, "shared instructions");
 			symlinkSync(shared, join(main, "AGENTS.md"));
 			symlinkSync(shared, join(worktree, "AGENTS.md"));

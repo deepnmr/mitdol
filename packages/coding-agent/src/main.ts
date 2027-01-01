@@ -906,6 +906,10 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 				type: "warning" as const,
 				message: `Extension package "${path}": ${warning}`,
 			})),
+			...(resourceLoader.getAgentsFiles().diagnostics ?? []).map(({ message }) => ({
+				type: "warning" as const,
+				message,
+			})),
 		];
 
 		const modelPatterns = parsed.models ?? settingsManager.getEnabledModels();

@@ -6917,6 +6917,9 @@ export class InteractiveMode {
 				force: false,
 				showDiagnosticsWhenQuiet: true,
 			});
+			for (const { message } of this.session.resourceLoader.getAgentsFiles().diagnostics ?? []) {
+				this.showWarning(message);
+			}
 			const savedImplicitProjectTrust = this.maybeSaveImplicitProjectTrustAfterReload();
 			const modelsJsonError = this.session.modelRuntime.getError();
 			if (modelsJsonError) {

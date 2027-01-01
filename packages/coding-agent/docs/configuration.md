@@ -44,4 +44,6 @@ Context files are separate from project `.pi` configuration. Pi loads them from 
 
 An `AGENTS.override.md` replaces `AGENTS.md` or `CLAUDE.md` only in the same directory. It does not suppress context files from the agent directory or other directories.
 
+A context file may be a symbolic link. Your own files, in the agent directory and directly in your home directory, can link to anywhere. In any other directory the linked file must lie inside the project: the git checkout that contains the directory (for a linked worktree also the main checkout), or the directory itself when it is not in a checkout. A link that leads out of the project is not loaded, and Pi shows a warning.
+
 Context-file discovery does not require project trust.
