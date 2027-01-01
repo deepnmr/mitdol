@@ -11,9 +11,17 @@ import {
 	type StdioPipe,
 } from "node:child_process";
 import type { Readable } from "node:stream";
+import { setImmediate } from "node:timers";
 import crossSpawn from "cross-spawn";
 
+/** How long the pipes must stay silent after `exit` before the wait ends. */
 const EXIT_STDIO_GRACE_MS = 100;
+/** The longest wait after `exit`, however much a background process keeps writing. */
+const EXIT_STDIO_LIMIT_MS = 1000;
+
+/** What a command's result says when `onOutputCut` was called. */
+export const OUTPUT_CUT_NOTICE =
+	"[The shell exited, but a background process it started was still writing here. Output from this point on is not shown; the process keeps running. Redirect its output to a file to read all of it.]";
 
 export function spawnProcess(
 	command: string,
@@ -35,31 +43,34 @@ export function spawnProcessSync(
 		: nodeSpawnSync(command, args, options);
 }
 
+export interface WaitForChildProcessOptions {
+	/** Called before the wait ends at its limit, while a background process was still writing: the output stops mid-way. */
+	onOutputCut?: () => void;
+}
+
 /**
  * Wait for a child process to terminate without hanging on inherited stdio handles.
  *
- * A short-lived child can `exit` while a detached descendant keeps its stdout/stderr
- * pipe open. We must not resolve and destroy the streams on a fixed deadline measured
- * from `exit`, or output still being written past that deadline is silently lost
- * (earendil-works/pi#5303). Instead, after `exit` we wait for the pipes to fall idle:
- * the grace timer is re-armed on every chunk, so an actively writing descendant keeps
- * us reading, while a quiet inherited handle (e.g. a Windows daemonized descendant
- * that never lets `close` fire) still releases us after the grace elapses.
+ * A short-lived child can `exit` while a background process it started keeps its stdout/stderr pipe open, so `close`
+ * may never come. After `exit` the wait ends once the pipes are silent for a moment: each chunk restarts that moment,
+ * so output written shortly after `exit` is still collected (earendil-works/pi#5303). A background process that never
+ * stops writing cannot hold the wait longer than `EXIT_STDIO_LIMIT_MS`; `onOutputCut` then reports the cut.
+ *
+ * Pipes that are still open when the wait ends stay open, and what arrives on them is dropped (`discardOutput`).
  */
-export function waitForChildProcess(child: ChildProcess): Promise<number | null> {
+export function waitForChildProcess(child: ChildProcess, options?: WaitForChildProcessOptions): Promise<number | null> {
 	return new Promise((resolve, reject) => {
 		let settled = false;
 		let exited = false;
 		let exitCode: number | null = null;
-		let postExitTimer: NodeJS.Timeout | undefined;
+		let silenceTimer: NodeJS.Timeout | undefined;
+		let limitTimer: NodeJS.Timeout | undefined;
 		let stdoutEnded = child.stdout === null;
 		let stderrEnded = child.stderr === null;
 
 		const cleanup = () => {
-			if (postExitTimer) {
-				clearTimeout(postExitTimer);
-				postExitTimer = undefined;
-			}
+			clearTimeout(silenceTimer);
+			clearTimeout(limitTimer);
 			child.removeListener("error", onError);
 			child.removeListener("exit", onExit);
 			child.removeListener("close", onClose);
@@ -73,27 +84,39 @@ export function waitForChildProcess(child: ChildProcess): Promise<number | null>
 			if (settled) return;
 			settled = true;
 			cleanup();
-			child.stdout?.destroy();
-			child.stderr?.destroy();
+			if (child.stdout) discardOutput(child.stdout);
+			if (child.stderr) discardOutput(child.stderr);
 			resolve(code);
 		};
 
 		const maybeFinalizeAfterExit = () => {
-			if (!exited || settled) return;
-			if (stdoutEnded && stderrEnded) {
-				finalize(exitCode);
-			}
+			if (exited && stdoutEnded && stderrEnded) finalize(exitCode);
 		};
 
-		const armIdleTimer = () => {
-			if (postExitTimer) clearTimeout(postExitTimer);
-			postExitTimer = setTimeout(() => finalize(exitCode), EXIT_STDIO_GRACE_MS);
+		// A timer that is late because the event loop was busy fires before the pipes are read again. The command's own
+		// output may still be in them, so they get one turn of the loop first.
+		const onSilence = () => {
+			const timer = silenceTimer;
+			setImmediate(() => {
+				if (silenceTimer === timer) finalize(exitCode);
+			});
+		};
+
+		const onLimit = () => {
+			setImmediate(() => {
+				if (settled) return;
+				options?.onOutputCut?.();
+				finalize(exitCode);
+			});
+		};
+
+		const restartSilenceTimer = () => {
+			clearTimeout(silenceTimer);
+			silenceTimer = setTimeout(onSilence, EXIT_STDIO_GRACE_MS);
 		};
 
 		const onData = () => {
-			// Output is still arriving after exit; defer finalizing so we don't
-			// destroy the stream mid-write and truncate the tail.
-			if (exited && !settled) armIdleTimer();
+			if (exited) restartSilenceTimer();
 		};
 
 		const onStdoutEnd = () => {
@@ -117,9 +140,9 @@ export function waitForChildProcess(child: ChildProcess): Promise<number | null>
 			exited = true;
 			exitCode = code;
 			maybeFinalizeAfterExit();
-			if (!settled) {
-				armIdleTimer();
-			}
+			if (settled) return;
+			restartSilenceTimer();
+			limitTimer = setTimeout(onLimit, EXIT_STDIO_LIMIT_MS);
 		};
 
 		const onClose = (code: number | null) => {
@@ -134,4 +157,17 @@ export function waitForChildProcess(child: ChildProcess): Promise<number | null>
 		child.once("exit", onExit);
 		child.once("close", onClose);
 	});
+}
+
+/**
+ * Drop everything that still arrives on a child's output pipe. Closing the pipe instead would end a background process
+ * at its next write (SIGPIPE), and leaving it unread would block that process once the pipe is full. The pipe no longer
+ * keeps this process alive.
+ */
+function discardOutput(stream: Readable & { unref?: () => void }): void {
+	if (stream.destroyed || stream.readableEnded) return;
+	stream.removeAllListeners("data");
+	stream.on("error", () => {});
+	stream.resume();
+	stream.unref?.();
 }

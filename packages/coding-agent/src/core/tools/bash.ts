@@ -3,7 +3,7 @@ import { access as fsAccess } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { spawn } from "child_process";
 import { type Static, Type } from "typebox";
-import { waitForChildProcess } from "../../utils/child-process.ts";
+import { OUTPUT_CUT_NOTICE, waitForChildProcess } from "../../utils/child-process.ts";
 import {
 	cacheShellConfig,
 	getShellConfig,
@@ -62,6 +62,9 @@ const bashOutputSchema = Type.Object({
 	full_output_error: Type.Optional(
 		Type.String({ description: "Why the full output could not be saved, when truncated and saving failed" }),
 	),
+	output_cut: Type.Optional(
+		Type.Boolean({ description: "Output stops mid-way: a background process still wrote after the shell exited" }),
+	),
 	exit_code: Type.Number(),
 	wall_time_seconds: Type.Number(),
 });
@@ -86,7 +89,8 @@ export interface BashOperations {
 	 * @param cwd Working directory
 	 * @param options Execution options
 	 * @returns Promise resolving to the exit code. Report signal terminations as 128 + signal number;
-	 * a null exit code is treated as a failed command.
+	 * a null exit code is treated as a failed command. Set `outputCut` when background processes were still writing
+	 * after the shell exited and the output was not awaited to its end: the result then says so.
 	 */
 	exec: (
 		command: string,
@@ -97,7 +101,7 @@ export interface BashOperations {
 			timeout?: number;
 			env?: NodeJS.ProcessEnv;
 		},
-	) => Promise<{ exitCode: number | null }>;
+	) => Promise<{ exitCode: number | null; outputCut?: boolean }>;
 }
 
 /**
@@ -186,7 +190,12 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 				}
 				// Handle shell spawn errors and wait for the process to terminate without hanging
 				// on inherited stdio handles held by detached descendants.
-				const exitCode = await waitForChildProcess(child);
+				let outputCut = false;
+				const exitCode = await waitForChildProcess(child, {
+					onOutputCut: () => {
+						outputCut = true;
+					},
+				});
 				if (signal?.aborted) {
 					throw new Error("aborted");
 				}
@@ -202,7 +211,7 @@ export function createLocalShellOperations(shellName: string, resolveShellConfig
 							: undefined,
 					);
 				}
-				return { exitCode: resolvedExitCode };
+				return { exitCode: resolvedExitCode, ...(outputCut ? { outputCut } : {}) };
 			} finally {
 				if (child.pid) untrackDetachedChildPid(child.pid);
 				if (timeoutHandle) clearTimeout(timeoutHandle);
@@ -387,9 +396,11 @@ export function createShellToolDefinition(
 				return output.snapshot({ persistIfTruncated: true });
 			};
 
-			const formatOutput = (snapshot: OutputSnapshot, emptyText = "(no output)") => {
+			const formatOutput = (snapshot: OutputSnapshot, emptyText = "(no output)", outputCut = false) => {
 				const truncation = snapshot.truncation;
 				let text = snapshot.content || emptyText;
+				// Before the truncation footer, which the renderer finds at the end.
+				if (outputCut) text += `\n\n${OUTPUT_CUT_NOTICE}`;
 				let details: BashToolDetails | undefined;
 				if (truncation.truncated) {
 					details = { truncation, ...outputFileDetails(snapshot) };
@@ -417,6 +428,7 @@ export function createShellToolDefinition(
 
 			try {
 				let exitCode: number | null;
+				let outputCut = false;
 				try {
 					const result = await ops.exec(spawnContext.command, spawnContext.cwd, {
 						onData: handleData,
@@ -425,6 +437,7 @@ export function createShellToolDefinition(
 						env: spawnContext.env,
 					});
 					exitCode = result.exitCode;
+					outputCut = result.outputCut ?? false;
 				} catch (err) {
 					const snapshot = await finishOutput();
 					const { text } = formatOutput(snapshot, "");
@@ -445,7 +458,7 @@ export function createShellToolDefinition(
 				}
 
 				const snapshot = await finishOutput();
-				const { text: outputText, details } = formatOutput(snapshot);
+				const { text: outputText, details } = formatOutput(snapshot, undefined, outputCut);
 				if (exitCode === null) {
 					throw new Error(appendStatus(outputText, "Command terminated without an exit code"));
 				}
@@ -460,6 +473,7 @@ export function createShellToolDefinition(
 					...(fullOutput.truncated && snapshot.fullOutputFile?.kind === "failed"
 						? { full_output_error: snapshot.fullOutputFile.error }
 						: {}),
+					...(outputCut ? { output_cut: true } : {}),
 					exit_code: exitCode,
 					wall_time_seconds: wallTimeSeconds,
 				};

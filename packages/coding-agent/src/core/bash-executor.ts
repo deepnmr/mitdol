@@ -7,6 +7,7 @@
  */
 
 import { splitIncompleteAnsiSuffix, stripAnsi } from "../utils/ansi.ts";
+import { OUTPUT_CUT_NOTICE } from "../utils/child-process.ts";
 import { createOutputFileStream, type OutputFileStream } from "../utils/output-files.ts";
 import { sanitizeBinaryOutput } from "../utils/shell.ts";
 import type { BashOperations } from "./tools/bash.ts";
@@ -122,8 +123,9 @@ export async function executeBashWithOperations(
 	};
 
 	let exitCode: number | null = null;
+	let outputCut: boolean | undefined;
 	try {
-		({ exitCode } = await operations.exec(command, cwd, { onData, signal: options?.signal }));
+		({ exitCode, outputCut } = await operations.exec(command, cwd, { onData, signal: options?.signal }));
 	} catch (err) {
 		// An aborted command still returns the output it produced so far
 		if (!options?.signal?.aborted) {
@@ -138,6 +140,7 @@ export async function executeBashWithOperations(
 	const cancelled = options?.signal?.aborted ?? false;
 
 	flushOutput();
+	if (outputCut) appendText(`\n${OUTPUT_CUT_NOTICE}\n`);
 	const fullOutput = outputChunks.join("");
 	const truncationResult = truncateTail(fullOutput);
 	if (truncationResult.truncated) {
