@@ -1,5 +1,16 @@
 # 밑돌 변경 기록 · mitdol release notes
 
+## [2027.1.2-1]
+
+senpi 증분(cb0b6f3f → 7463e5f5)과 대조해 결함 5건을 고쳤습니다.
+
+- 셸: `&` 로 남긴 배경 프로그램이 계속 출력해도 명령이 약 1초 안에 돌아오고, 돌아온 뒤에도 그 프로그램의 출력관을 닫지 않아 다음 출력 때 죽지 않습니다. 출력이 중간에 끊겼으면 결과에 적습니다. 실행 환경 꼸러미(durable)의 같은 기다림도 같이 고쳤습니다.
+- 지침 파일: `AGENTS.md`·`CLAUDE.md` 가 프로젝트 밖을 가리키는 링크면 읽지 않고 경고합니다. 사용자 전역 지침은 링크여도 그대로 읽습니다.
+- 세션: 정책으로 거절된 입력을 다음 요청과 압축·가지 요약에 다시 보내지 않습니다. `--mode json` 이 거절·오류에서 종료 코드 1 로 끝납니다.
+- 시험: 모델 목록 시험이 제공자가 거둘 수 있는 모델 이름을 집어 적지 않아, 목록을 새로 받아도 깨지지 않습니다.
+
+Background programs left behind with `&` no longer stall the command or get killed on their next write: a command settles about a second after its shell exits, the pipes stay open, and a cut-off is noted in the result (same fix in the durable execution env). Instruction files that link outside their project are skipped with a warning; the user's global instructions still load through links. Input a provider's content policy refused is not sent again and stays out of compaction and branch summaries, and `--mode json` exits with status 1 on a refusal or error. Catalog tests no longer name models a provider can retire.
+
 ## [2027.1.1-2]
 
 senpi(github.com/code-yeongyu/senpi cb0b6f3f)와 처음으로 전수 대조해 결함 19건을 고쳤습니다. pi 와의 공통 조상은 pi v1.0.0 입니다.
