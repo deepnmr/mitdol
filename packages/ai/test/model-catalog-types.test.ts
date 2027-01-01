@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, it } from "vitest";
 import { GITHUB_COPILOT_MODELS } from "../src/providers/github-copilot.models.ts";
-import { XAI_MODELS } from "../src/providers/xai.models.ts";
+import type { XAI_MODELS } from "../src/providers/xai.models.ts";
 
 it("derives model API, ID, and provider literals from grouped model data", () => {
 	// Over whatever models the catalog lists: a name written here breaks once its provider retires the model.

@@ -39,11 +39,7 @@ describe("input a provider's content policy refused", () => {
 		await harness.session.prompt("refused question");
 		await harness.session.prompt("new question");
 
-		expect(requests).toEqual([
-			["greeting"],
-			["greeting", "refused question"],
-			["greeting", "new question"],
-		]);
+		expect(requests).toEqual([["greeting"], ["greeting", "refused question"], ["greeting", "new question"]]);
 		const recorded = harness.session.messages.filter((message) => message.role === "user").map(getMessageText);
 		expect(recorded).toEqual(["greeting", "refused question", "new question"]);
 	});
