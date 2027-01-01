@@ -1411,30 +1411,40 @@ describe("openai-completions tool_choice", () => {
 		expect(messages[0]).not.toHaveProperty("reasoning");
 	});
 
-	it("omits disabled thinking for Moonshot Kimi K2.7 Code models", async () => {
-		const cases = [getModel("moonshotai", "kimi-k2.7-code"), getModel("moonshotai-cn", "kimi-k2.7-code")];
+	it("omits disabled thinking for models that always think, such as Moonshot Kimi K2.7 Code", async () => {
+		// Written out as the catalog has such a model, which Moonshot can retire.
+		const model: Model<"openai-completions"> = {
+			id: "always-thinking",
+			name: "Always thinking",
+			api: "openai-completions",
+			provider: "moonshotai",
+			baseUrl: "https://api.moonshot.ai/v1",
+			reasoning: true,
+			thinkingLevelMap: { off: null },
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 262144,
+			maxTokens: 32768,
+			compat: { thinkingFormat: "deepseek", supportsReasoningEffort: false },
+		};
+		let payload: unknown;
 
-		for (const model of cases) {
-			expect(model).toBeDefined();
-			let payload: unknown;
-
-			await streamSimple(
-				model!,
-				{
-					messages: [{ role: "user", content: "Hi", timestamp: Date.now() }],
+		await streamSimple(
+			model,
+			{
+				messages: [{ role: "user", content: "Hi", timestamp: Date.now() }],
+			},
+			{
+				apiKey: "test",
+				onPayload: (params: unknown) => {
+					payload = params;
 				},
-				{
-					apiKey: "test",
-					onPayload: (params: unknown) => {
-						payload = params;
-					},
-				},
-			).result();
+			},
+		).result();
 
-			const params = (payload ?? mockState.lastParams) as { thinking?: unknown; reasoning_effort?: string };
-			expect(params.thinking).toBeUndefined();
-			expect(params.reasoning_effort).toBeUndefined();
-		}
+		const params = (payload ?? mockState.lastParams) as { thinking?: unknown; reasoning_effort?: string };
+		expect(params.thinking).toBeUndefined();
+		expect(params.reasoning_effort).toBeUndefined();
 	});
 
 	it("keeps disabled thinking for Moonshot Kimi K2.6 when thinking is off", async () => {

@@ -52,6 +52,16 @@ const DEFAULT_IMAGE_RESIZE = {
 	jpegQuality: 80,
 };
 
+/** The Kimi K2 models Moonshot still offers: it retires them on its two platforms at different times. */
+function offeredKimiK2Models(): (readonly [provider: string, modelId: string])[] {
+	const models = builtinModels();
+	return ["moonshotai", "moonshotai-cn"].flatMap((provider) =>
+		["kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"]
+			.filter((modelId) => models.getModel(provider, modelId) !== undefined)
+			.map((modelId) => [provider, modelId] as const),
+	);
+}
+
 describe("builtin providers", () => {
 	it("builtinModels registers every builtin provider with models", async () => {
 		const models = builtinModels();
@@ -174,13 +184,8 @@ describe("builtin providers", () => {
 	it("enables mid-conversation system messages only for verified models", () => {
 		const models = builtinModels();
 		const supported = [
-			["moonshotai", "kimi-k2.6"],
-			["moonshotai", "kimi-k2.7-code"],
-			["moonshotai", "kimi-k2.7-code-highspeed"],
+			...offeredKimiK2Models(),
 			["moonshotai", "kimi-k3"],
-			["moonshotai-cn", "kimi-k2.6"],
-			["moonshotai-cn", "kimi-k2.7-code"],
-			["moonshotai-cn", "kimi-k2.7-code-highspeed"],
 			["moonshotai-cn", "kimi-k3"],
 			["fireworks", "accounts/fireworks/models/kimi-k3"],
 			["fireworks", "accounts/fireworks/routers/kimi-k3-fast"],
@@ -265,12 +270,10 @@ describe("builtin providers", () => {
 				supportsMidConvoToolAdditions: true,
 			});
 		}
-		for (const provider of ["moonshotai", "moonshotai-cn"] as const) {
-			for (const modelId of ["kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"] as const) {
-				expect(models.getModel(provider, modelId)?.compat, `${provider}/${modelId}`).not.toHaveProperty(
-					"supportsMidConvoToolAdditions",
-				);
-			}
+		for (const [provider, modelId] of offeredKimiK2Models()) {
+			expect(models.getModel(provider, modelId)?.compat, `${provider}/${modelId}`).not.toHaveProperty(
+				"supportsMidConvoToolAdditions",
+			);
 		}
 		expect(models.getModel("openrouter", "openai/gpt-5.6-terra")?.compat).not.toHaveProperty(
 			"supportsMidConvoToolAdditions",

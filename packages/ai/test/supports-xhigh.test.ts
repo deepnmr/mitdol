@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getModel, getSupportedThinkingLevels } from "../src/compat.ts";
+import { getModel, getModels, getSupportedThinkingLevels } from "../src/compat.ts";
 
 describe("getSupportedThinkingLevels", () => {
 	it("includes max but not xhigh for Anthropic Opus 4.6 on anthropic-messages API", () => {
@@ -241,11 +241,14 @@ describe("getSupportedThinkingLevels", () => {
 	});
 
 	it("excludes thinking off for Moonshot Kimi K2.7 Code models", () => {
-		const cases = [getModel("moonshotai", "kimi-k2.7-code"), getModel("moonshotai-cn", "kimi-k2.7-code")];
+		// Moonshot retires a model on its two platforms at different times.
+		const cases = [...getModels("moonshotai"), ...getModels("moonshotai-cn")].filter((model) =>
+			model.id.startsWith("kimi-k2.7-code"),
+		);
 
+		expect(cases.length).toBeGreaterThan(0);
 		for (const model of cases) {
-			expect(model).toBeDefined();
-			expect(getSupportedThinkingLevels(model!)).toEqual(["minimal", "low", "medium", "high"]);
+			expect(getSupportedThinkingLevels(model), model.id).toEqual(["minimal", "low", "medium", "high"]);
 		}
 	});
 

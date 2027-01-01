@@ -3,19 +3,22 @@ import { GITHUB_COPILOT_MODELS } from "../src/providers/github-copilot.models.ts
 import { XAI_MODELS } from "../src/providers/xai.models.ts";
 
 it("derives model API, ID, and provider literals from grouped model data", () => {
-	expectTypeOf(XAI_MODELS["grok-4.5"].api).toEqualTypeOf<"openai-responses">();
-	expectTypeOf(XAI_MODELS["grok-4.5"].id).toEqualTypeOf<"grok-4.5">();
-	expectTypeOf(XAI_MODELS["grok-4.5"].provider).toEqualTypeOf<"xai">();
-	expectTypeOf(XAI_MODELS["grok-4.6"].api).toEqualTypeOf<"openai-responses">();
-	expectTypeOf(XAI_MODELS["grok-4.6"].id).toEqualTypeOf<"grok-4.6">();
-	expectTypeOf(XAI_MODELS["grok-4.7"].api).toEqualTypeOf<"openai-responses">();
-	expectTypeOf(XAI_MODELS["grok-4.7"].id).toEqualTypeOf<"grok-4.7">();
-	expectTypeOf(XAI_MODELS["grok-4.3"].api).toEqualTypeOf<"openai-responses">();
+	// Over whatever models the catalog lists: a name written here breaks once its provider retires the model.
+	type XaiModels = typeof XAI_MODELS;
+	type XaiId = keyof XaiModels;
+	expectTypeOf<XaiId>().not.toBeNever();
+	expectTypeOf<{ [Id in XaiId]: XaiModels[Id]["id"] }>().toEqualTypeOf<{ [Id in XaiId]: Id }>();
+	expectTypeOf<XaiModels[XaiId]["api"]>().toEqualTypeOf<"openai-responses">();
+	expectTypeOf<XaiModels[XaiId]["provider"]>().toEqualTypeOf<"xai">();
 });
 
-it("routes GitHub Copilot Grok 4.5 through the Responses API", () => {
-	expectTypeOf(GITHUB_COPILOT_MODELS["grok-4.5"].api).toEqualTypeOf<"openai-responses">();
-	expect(GITHUB_COPILOT_MODELS["grok-4.5"].api).toBe("openai-responses");
+it("routes all GitHub Copilot Grok models through the Responses API", () => {
+	type CopilotModels = typeof GITHUB_COPILOT_MODELS;
+	type GrokId = Extract<keyof CopilotModels, `grok-${string}`>;
+	expectTypeOf<CopilotModels[GrokId]["api"]>().toEqualTypeOf<"openai-responses">();
+	const grokModels = Object.values(GITHUB_COPILOT_MODELS).filter((model) => model.id.startsWith("grok-"));
+	expect(grokModels.length).toBeGreaterThan(0);
+	expect(grokModels.every((model) => model.api === "openai-responses")).toBe(true);
 });
 
 // Regression test for https://github.com/earendil-works/pi/issues/9209
